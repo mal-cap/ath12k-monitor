@@ -1,0 +1,56 @@
+From a2f7dfd591a0dd2668b3af7f2eee7dedf530a2f1 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Sat, 19 Dec 2026 15:58:14 -0500
+Subject: [PATCH] wifi: ath12k: add user_reg_hints module parameter
+
+ath12k forwards a country set from user space to the firmware only when
+the kernel is built with CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS. Distro
+kernels leave that option off.
+
+Without it, a WCN7850 with no country in its board data stays on the
+world regulatory domain. Every 5 GHz channel there is no-IR. The card
+cannot start an AP or inject frames on 5 GHz.
+
+Add a user_reg_hints module parameter that enables the forwarding
+without the kernel option. It is off by default. The country set on the
+system must be the one the card is operated in.
+
+With user_reg_hints=1 and the country set to CA, channels 44 and 149
+are no longer no-IR. With it off the card stays on 00.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ reg.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/reg.c b/reg.c
+index 89abf2e..8570085 100644
+--- a/reg.c
++++ b/reg.c
+@@ -19,6 +19,11 @@
+ #define ETSI_WEATHER_RADAR_BAND_HIGH		5650
+ #define ETSI_WEATHER_RADAR_BAND_CAC_TIMEOUT	600000
+ 
++static bool ath12k_user_reg_hints;
++module_param_named(user_reg_hints, ath12k_user_reg_hints, bool, 0444);
++MODULE_PARM_DESC(user_reg_hints,
++		 "Pass the country set by the user to the firmware (default: false)");
++
+ static const struct ieee80211_regdomain ath12k_world_regd = {
+ 	.n_reg_rules = 3,
+ 	.alpha2 = "00",
+@@ -86,7 +91,8 @@ ath12k_reg_notifier(struct wiphy *wiphy, struct regulatory_request *request)
+ 		return;
+ 	}
+ 
+-	if (!IS_ENABLED(CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS)) {
++	if (!IS_ENABLED(CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS) &&
++	    !ath12k_user_reg_hints) {
+ 		ath12k_dbg(ar->ab, ATH12K_DBG_REG,
+ 			   "Country Setting is not allowed\n");
+ 		return;
+-- 
+2.56.1
+

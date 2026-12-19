@@ -11,13 +11,13 @@ Installing
 ----------
 
 * sudo dkms add .
-* sudo dkms install ath12k-monitor/7.3.9.1
+* sudo dkms install ath12k-monitor/7.3.9.2
 * reboot, or: sudo modprobe -r ath12k_wifi7 ath12k && sudo modprobe ath12k_wifi7
 
 Removing
 --------
 
-* sudo dkms remove ath12k-monitor/7.3.9.1 --all
+* sudo dkms remove ath12k-monitor/7.3.9.2 --all
 
 Notes
 -----
@@ -25,3 +25,8 @@ Notes
 * Secure Boot: the DKMS signing key must be enrolled.
 * Shared mode (a monitor up beside a connected station): the station's
   downloads are very slow until the monitor is removed.
+* 5 GHz AP mode and injection: a card left on the world regulatory
+  domain cannot use them. To make the card follow the system's
+  country, add "options ath12k user_reg_hints=1" to
+  /etc/modprobe.d/ath12k.conf and reload the module. The system's
+  country must be the one you are in.
