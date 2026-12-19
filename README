@@ -1,0 +1,27 @@
+ath12k with patches for running a monitor interface beside a station or
+AP interface, and injecting frames from it, on Qualcomm WCN7850
+(FastConnect 7800).
+
+Kernels
+-------
+
+7.3.x only. Based on ath12k from Linux v7.3.9.
+
+Installing
+----------
+
+* sudo dkms add .
+* sudo dkms install ath12k-monitor/7.3.9.1
+* reboot, or: sudo modprobe -r ath12k_wifi7 ath12k && sudo modprobe ath12k_wifi7
+
+Removing
+--------
+
+* sudo dkms remove ath12k-monitor/7.3.9.1 --all
+
+Notes
+-----
+
+* Secure Boot: the DKMS signing key must be enrolled.
+* Shared mode (a monitor up beside a connected station): the station's
+  downloads are very slow until the monitor is removed.

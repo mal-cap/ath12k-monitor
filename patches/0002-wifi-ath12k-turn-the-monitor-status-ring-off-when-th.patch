@@ -1,0 +1,53 @@
+From 2a20e3da163a800a55838b282752995d9301e63b Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Sat, 31 Oct 2026 23:01:27 -0400
+Subject: [PATCH 2/9] wifi: ath12k: turn the monitor status ring off when the
+ monitor stops
+
+On chips without a separate monitor ring (rxdma1_enable false, e.g.
+WCN7850), the reset path of the monitor ring config programs the
+monitor status ring with ath12k_mac_mon_status_filter_default. On these
+chips the host reaps that ring only while ar->monitor_started is set,
+so after the monitor stops the hardware keeps using status buffers, one
+per PPDU, and none are given back.
+
+Under heavy RX the 1024-entry ring runs dry within a few seconds. The
+firmware then stops delivering RX (the station loses beacons and
+disconnects) or asserts. On WCN7850, two 25 MB downloads after a
+monitor start and stop were enough; the ring's free slots went from
+about 120 to 1023 of 1024 during them.
+
+Send the status ring a disabled filter on reset instead, which is the
+state it has before any monitor ran: the driver never programs it on
+these chips otherwise. Chips with rxdma1 return earlier and are not
+affected. Extended RX stats lose nothing, as the ring was not reaped
+outside monitor mode anyway.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp_htt.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/dp_htt.c b/dp_htt.c
+index 5df56c6..3c59d6b 100644
+--- a/dp_htt.c
++++ b/dp_htt.c
+@@ -1283,6 +1283,13 @@ int ath12k_dp_tx_htt_rx_monitor_mode_ring_config(struct ath12k *ar, bool reset)
+ 		if (!reset) {
+ 			tlv_filter.rx_filter =
+ 				HTT_RX_MON_FILTER_TLV_FLAGS_MON_STATUS_RING;
++		} else {
++			/* The status ring is only reaped while the monitor
++			 * runs, so turn it off rather than leave the hardware
++			 * using up its buffers.
++			 */
++			memset(&tlv_filter, 0, sizeof(tlv_filter));
++			tlv_filter.rxmon_disable = true;
+ 		}
+ 
+ 		ret = ath12k_dp_tx_htt_rx_filter_setup(ab, ring_id,
+-- 
+2.56.1
+

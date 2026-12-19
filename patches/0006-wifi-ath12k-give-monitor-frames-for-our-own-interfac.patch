@@ -1,0 +1,147 @@
+From 632342be4613a9826f732a59d6a8e3f13fa50379 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Sat, 31 Oct 2026 20:14:11 -0400
+Subject: [PATCH 6/9] wifi: ath12k: give monitor frames for our own interfaces
+ to them too
+
+On chips without a separate monitor ring (rxdma1_enable false, e.g.
+WCN7850), the monitor's filter on the RX buffer ring sends every frame
+through the monitor path, and the monitor path delivers them with
+RX_FLAG_ONLY_MONITOR. A station or AP running beside the monitor then
+receives nothing: a connected station's RX stops, and a station can't
+authenticate while the monitor runs.
+
+Deliver a frame without RX_FLAG_ONLY_MONITOR when it is for one of our
+interfaces: addressed to a station interface (authentication and
+association included), multicast from the BSS of an associated one, or
+sent to an AP interface by one of its stations. mac80211 then
+gives it to the monitor and to that interface. The hardware has already
+decrypted protected frames and stripped the IV and MIC; mark them so, and
+keep frames it failed to decrypt on the monitor only.
+
+Limits: these frames skip the REO, so they are neither reordered nor
+replay-checked (with the IV stripped, mac80211 relies on the driver for
+the PN check), and the monitor path delivers far fewer frames than the
+REO path under load: a station beside a monitor stays connected and
+passes light traffic, not full throughput. MLO station links are matched
+by the interface address only.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 77 +++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 76 insertions(+), 1 deletion(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 1e29c13..5b4214b 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2473,6 +2473,59 @@ ath12k_wifi7_dp_mon_tx_status_get_num_user(u16 tlv_tag,
+ 	return tlv_status;
+ }
+ 
++struct ath12k_wifi7_dp_mon_own_arg {
++	const struct ieee80211_hdr *hdr;
++	bool own;
++};
++
++static void ath12k_wifi7_dp_mon_own_iter(void *data, u8 *mac,
++					 struct ieee80211_vif *vif)
++{
++	struct ath12k_wifi7_dp_mon_own_arg *arg = data;
++	const struct ieee80211_hdr *hdr = arg->hdr;
++
++	switch (vif->type) {
++	case NL80211_IFTYPE_STATION:
++		/* unicast includes authentication and association */
++		if (ether_addr_equal(hdr->addr1, vif->addr) ||
++		    (vif->cfg.assoc && is_multicast_ether_addr(hdr->addr1) &&
++		     ether_addr_equal(hdr->addr2, vif->bss_conf.bssid)))
++			arg->own = true;
++		break;
++	case NL80211_IFTYPE_AP:
++		if (ether_addr_equal(hdr->addr1, vif->addr) &&
++		    ieee80211_find_sta(vif, hdr->addr2))
++			arg->own = true;
++		break;
++	default:
++		break;
++	}
++}
++
++/* Without a separate monitor ring, the monitor's filter on the RX buffer
++ * ring takes the frames meant for the other interfaces as well. Find the
++ * ones addressed to a station interface, or sent to an AP interface by one
++ * of its stations, so they can be given to mac80211's normal RX path too.
++ */
++static bool ath12k_wifi7_dp_mon_is_own(struct ath12k_pdev_dp *dp_pdev,
++				       struct dp_mon_mpdu *mon_mpdu,
++				       struct sk_buff *skb)
++{
++	struct ath12k_wifi7_dp_mon_own_arg arg = {};
++
++	if (dp_pdev->dp->hw_params->rxdma1_enable ||
++	    (mon_mpdu->err_bitmap & HAL_RX_MPDU_ERR_FCS) ||
++	    skb->len < sizeof(struct ieee80211_hdr_3addr))
++		return false;
++
++	arg.hdr = (const struct ieee80211_hdr *)skb->data;
++	ieee80211_iterate_active_interfaces_atomic(ath12k_pdev_dp_to_hw(dp_pdev),
++						   IEEE80211_IFACE_ITER_NORMAL,
++						   ath12k_wifi7_dp_mon_own_iter,
++						   &arg);
++	return arg.own;
++}
++
+ static int
+ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 			       struct dp_mon_mpdu *mon_mpdu,
+@@ -2481,6 +2534,9 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ {
+ 	struct sk_buff *mon_skb, *skb_next, *header;
+ 	struct ieee80211_rx_status *rxs = &dp_pdev->rx_status;
++	struct ieee80211_hdr *hdr;
++	u32 crypt_flags = 0;
++	bool own;
+ 
+ 	mon_skb = ath12k_dp_mon_rx_merg_msdus(dp_pdev, mon_mpdu, ppduinfo, rxs);
+ 	if (!mon_skb)
+@@ -2492,6 +2548,22 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	if (mon_mpdu->err_bitmap & HAL_RX_MPDU_ERR_FCS)
+ 		rxs->flag = RX_FLAG_FAILED_FCS_CRC;
+ 
++	own = ath12k_wifi7_dp_mon_is_own(dp_pdev, mon_mpdu, mon_skb);
++	hdr = (struct ieee80211_hdr *)mon_skb->data;
++	if (own && ieee80211_has_protected(hdr->frame_control)) {
++		/* The hardware has decrypted the frame and stripped the
++		 * IV and MIC; a frame it failed to decrypt isn't passed on.
++		 */
++		if (mon_mpdu->err_bitmap &
++		    (HAL_RX_MPDU_ERR_DECRYPT | HAL_RX_MPDU_ERR_TKIP_MIC))
++			own = false;
++		else
++			crypt_flags = RX_FLAG_DECRYPTED | RX_FLAG_IV_STRIPPED |
++				      RX_FLAG_MIC_STRIPPED |
++				      RX_FLAG_MMIC_STRIPPED |
++				      RX_FLAG_ICV_STRIPPED;
++	}
++
+ 	do {
+ 		skb_next = mon_skb->next;
+ 		if (!skb_next)
+@@ -2505,7 +2577,10 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 		} else {
+ 			rxs->flag |= RX_FLAG_ALLOW_SAME_PN;
+ 		}
+-		rxs->flag |= RX_FLAG_ONLY_MONITOR;
++		if (own)
++			rxs->flag |= crypt_flags;
++		else
++			rxs->flag |= RX_FLAG_ONLY_MONITOR;
+ 
+ 		ath12k_dp_mon_update_radiotap(dp_pdev, ppduinfo, mon_skb, rxs);
+ 		ath12k_dp_mon_rx_deliver_msdu(dp_pdev, napi, mon_skb, rxs);
+-- 
+2.56.1
+

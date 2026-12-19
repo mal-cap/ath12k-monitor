@@ -1,0 +1,159 @@
+From e22dadd8b56f0452a2f592d746fc8c150ebd3b68 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Sat, 31 Oct 2026 14:15:03 -0400
+Subject: [PATCH 3/9] wifi: ath12k: run the monitor vdev beside other
+ interfaces
+
+cfg80211 only lets a monitor interface set a channel when no other
+interface uses the radio. On single-radio devices such as WCN7850 that
+means a monitor added beside an AP or a connected station never gets a
+channel context, so ath12k never creates or starts its monitor vdev and
+the monitor only sees frames the host already receives for its own
+interfaces.
+
+ath11k handles this by running its monitor vdev on whichever channel
+context the radio has, and ath12k already has the pieces:
+ath12k_mac_monitor_start() starts the vdev on any channel context, and
+the channel switch path restarts it on the new channel. What is
+missing is starting it when the channel context belongs to another
+interface.
+
+Add ath12k_mac_monitor_update(), which brings the monitor vdev in line
+with the radio: started when a monitor exists and the radio has a
+channel context, stopped when the last channel context goes away.
+Call it when a monitor is added, when another interface's vdev starts,
+and when a channel context is removed, and stop the monitor vdev
+before deleting it when the monitor is removed. A monitor that has its
+own channel context keeps today's behaviour.
+
+Multi-radio devices are left alone: there the radio is not known until
+the monitor has a channel context, and cfg80211 already lets a monitor
+set a channel on a radio no other interface uses.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 73 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 73 insertions(+)
+
+diff --git a/mac.c b/mac.c
+index beccf11..a569e9a 100644
+--- a/mac.c
++++ b/mac.c
+@@ -10870,6 +10870,67 @@ unlock:
+ 	return arvif->ar;
+ }
+ 
++static void ath12k_mac_monitor_vif_iter(void *data, u8 *mac,
++					struct ieee80211_vif *vif)
++{
++	struct ieee80211_vif **mon_vif = data;
++
++	if (vif->type == NL80211_IFTYPE_MONITOR)
++		*mon_vif = vif;
++}
++
++/* cfg80211 doesn't let a monitor set a channel on a radio another interface
++ * uses, so beside an AP or station mac80211 never gives the monitor a channel
++ * context. On single-radio devices, run the monitor vdev on whatever channel
++ * context the radio has instead, so the monitor sees the channel's traffic.
++ */
++static void ath12k_mac_monitor_update(struct ieee80211_hw *hw,
++				      struct ieee80211_vif *vif, bool restart)
++{
++	struct ath12k_mac_get_any_chanctx_conf_arg arg = {};
++	struct ath12k_hw *ah = ath12k_hw_to_ah(hw);
++	struct ath12k_link_vif *arvif;
++	struct ath12k *ar;
++	int ret;
++
++	lockdep_assert_wiphy(hw->wiphy);
++
++	if (ah->num_radio != 1)
++		return;
++
++	if (!vif)
++		ieee80211_iterate_active_interfaces_mtx(hw,
++							IEEE80211_IFACE_ITER_NORMAL,
++							ath12k_mac_monitor_vif_iter,
++							&vif);
++	if (!vif)
++		return;
++
++	ar = ah->radio;
++	arg.ar = ar;
++	ieee80211_iter_chan_contexts_atomic(hw,
++					    ath12k_mac_get_any_chanctx_conf_iter,
++					    &arg);
++	if (!arg.chanctx_conf) {
++		ath12k_mac_monitor_stop(ar);
++		return;
++	}
++
++	arvif = ath12k_mac_assign_link_vif(ah, vif, 0);
++	if (!arvif || arvif->is_started)
++		return;
++
++	if (!ath12k_mac_assign_vif_to_vdev(hw, arvif, NULL))
++		return;
++
++	if (restart)
++		ath12k_mac_monitor_stop(ar);
++
++	ret = ath12k_mac_monitor_start(ar);
++	if (ret)
++		ath12k_warn(ar->ab, "failed to start monitor vdev: %d\n", ret);
++}
++
+ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 				struct ieee80211_vif *vif)
+ {
+@@ -10916,6 +10977,9 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 	/* Defer vdev creation until assign_chanctx or hw_scan is initiated as driver
+ 	 * will not know if this interface is an ML vif at this point.
+ 	 */
++	if (vif->type == NL80211_IFTYPE_MONITOR)
++		ath12k_mac_monitor_update(hw, vif, false);
++
+ 	return 0;
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_add_interface);
+@@ -11053,6 +11117,9 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+ 			spin_unlock_bh(&ar->data_lock);
+ 		}
+ 
++		if (vif->type == NL80211_IFTYPE_MONITOR)
++			ath12k_mac_monitor_stop(ar);
++
+ 		ath12k_mac_remove_link_interface(hw, arvif);
+ 		ath12k_mac_unassign_link_vif(arvif);
+ 	}
+@@ -11248,6 +11315,8 @@ void ath12k_mac_op_remove_chanctx(struct ieee80211_hw *hw,
+ 	ar->rx_channel = NULL;
+ 	spin_unlock_bh(&ar->data_lock);
+ 	ar->chan_tx_pwr = ATH12K_PDEV_TX_POWER_INVALID;
++
++	ath12k_mac_monitor_update(hw, NULL, true);
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_remove_chanctx);
+ 
+@@ -11925,6 +11994,8 @@ static int ath12k_start_vdev_delay(struct ath12k *ar,
+ 
+ 	arvif->is_started = true;
+ 
++	ath12k_mac_monitor_update(ath12k_ar_to_hw(ar), NULL, false);
++
+ 	/* TODO: Setup ps and cts/rts protection */
+ 	return 0;
+ }
+@@ -12406,6 +12477,8 @@ ath12k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
+ 
+ 	arvif->is_started = true;
+ 
++	ath12k_mac_monitor_update(hw, NULL, false);
++
+ 	/* TODO: Setup ps and cts/rts protection */
+ 
+ out:
+-- 
+2.56.1
+

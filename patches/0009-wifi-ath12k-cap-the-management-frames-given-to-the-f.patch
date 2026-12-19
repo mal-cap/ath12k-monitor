@@ -1,0 +1,76 @@
+From 127a84f02d49461f88e47f621cda3bf123040409 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Sat, 19 Dec 2026 14:59:11 -0500
+Subject: [PATCH 9/9] wifi: ath12k: cap the management frames given to the
+ firmware at once
+
+The host queues up to ATH12K_TX_MGMT_NUM_PENDING_MAX (512) management
+frames and sends them to the firmware over WMI as fast as the work runs.
+Ordinary management traffic never gets near the firmware's limit, but
+frames injected through a monitor beside a station or AP go the same way,
+and a burst of them makes WCN7850 firmware assert
+(cmnos_thread_patch.c:1174, Asserted in:0x1d0f3b0:0x19658f8, line#1682).
+On a station vdev it asserted with 48 frames outstanding and held with 32.
+
+Give the firmware at most ATH12K_TX_MGMT_FW_INFLIGHT_MAX frames: the tx
+work stops dequeuing at the cap and a tx completion requeues it.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ core.h | 4 ++++
+ mac.c  | 8 +++++++-
+ wmi.c  | 2 ++
+ 3 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/core.h b/core.h
+index 98e6335..65933bd 100644
+--- a/core.h
++++ b/core.h
+@@ -42,6 +42,10 @@
+ #define ATH12K_TX_MGMT_NUM_PENDING_MAX	512
+ 
+ #define ATH12K_TX_MGMT_TARGET_MAX_SUPPORT_WMI 64
++/* WMI mgmt frames the host lets the firmware hold at once. WCN7850 firmware
++ * asserts with 48 outstanding on a station vdev; 32 holds.
++ */
++#define ATH12K_TX_MGMT_FW_INFLIGHT_MAX 32
+ 
+ /* Pending management packets threshold for dropping probe responses */
+ #define ATH12K_PRB_RSP_DROP_THRESHOLD ((ATH12K_TX_MGMT_TARGET_MAX_SUPPORT_WMI * 3) / 4)
+diff --git a/mac.c b/mac.c
+index 2779970..1b37382 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9484,7 +9484,13 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+ 
+ 	lockdep_assert_wiphy(wiphy);
+ 
+-	while ((skb = skb_dequeue(&ar->wmi_mgmt_tx_queue)) != NULL) {
++	/* Frames still queued are pending but not yet given to the firmware;
++	 * hold the rest until a tx completion requeues this work.
++	 */
++	while (atomic_read(&ar->num_pending_mgmt_tx) -
++	       skb_queue_len(&ar->wmi_mgmt_tx_queue) <
++	       ATH12K_TX_MGMT_FW_INFLIGHT_MAX &&
++	       (skb = skb_dequeue(&ar->wmi_mgmt_tx_queue)) != NULL) {
+ 		skb_cb = ATH12K_SKB_CB(skb);
+ 		if (!skb_cb->vif) {
+ 			ath12k_warn(ar->ab, "no vif found for mgmt frame\n");
+diff --git a/wmi.c b/wmi.c
+index b0610ce..2d32f8d 100644
+--- a/wmi.c
++++ b/wmi.c
+@@ -6499,6 +6499,8 @@ static int wmi_process_mgmt_tx_comp(struct ath12k *ar, u32 desc_id,
+ 
+ 	if (!num_mgmt)
+ 		wake_up(&ar->txmgmt_empty_waitq);
++	else if (!skb_queue_empty(&ar->wmi_mgmt_tx_queue))
++		wiphy_work_queue(ath12k_ar_to_hw(ar)->wiphy, &ar->wmi_mgmt_tx_work);
+ 
+ 	return 0;
+ }
+-- 
+2.56.1
+
