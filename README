@@ -11,13 +11,13 @@ Installing
 ----------
 
 * sudo dkms add .
-* sudo dkms install ath12k-monitor/7.3.9.2
+* sudo dkms install ath12k-monitor/7.3.9.3
 * reboot, or: sudo modprobe -r ath12k_wifi7 ath12k && sudo modprobe ath12k_wifi7
 
 Removing
 --------
 
-* sudo dkms remove ath12k-monitor/7.3.9.2 --all
+* sudo dkms remove ath12k-monitor/7.3.9.3 --all
 
 Notes
 -----
@@ -25,6 +25,11 @@ Notes
 * Secure Boot: the DKMS signing key must be enrolled.
 * Shared mode (a monitor up beside a connected station): the station's
   downloads are very slow until the monitor is removed.
+* Shared mode on a multi-link network (e.g. Wi-Fi 7 MLO): mac80211
+  drops injected frames and none are sent.
+* Injected frames are sent at the rate given in their radiotap header.
+  Frames without one go at the firmware's lowest rate: 1 Mbit/s on
+  2.4 GHz, 6 Mbit/s on 5 GHz.
 * 5 GHz AP mode and injection: a card left on the world regulatory
   domain cannot use them. To make the card follow the system's
   country, add "options ath12k user_reg_hints=1" to
