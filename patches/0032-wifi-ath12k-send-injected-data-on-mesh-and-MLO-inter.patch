@@ -1,0 +1,40 @@
+From 1080ff9fb5e9fcf1e15dfa53fb91b08ab7e94796 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:27:42 -0500
+Subject: [PATCH 32/33] wifi: ath12k: send injected data on mesh and MLO
+ interfaces over WMI
+
+A mesh interface uses an AP vdev too, so injected data to a mesh peer
+also takes the data path. The hardware is set up for mesh headers there and
+the raw frame doesn't have what it expects. On an MLO AP the firmware picks
+the link and translates the addresses of data frames. It isn't known if it
+does that for raw frames.
+
+Use the data path only on an AP interface without MLO, the kind it was
+tested on. The others go over WMI, as before injected data was moved to the
+data path.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/hw.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/wifi7/hw.c b/wifi7/hw.c
+index 7686e11..dfe82be 100644
+--- a/wifi7/hw.c
++++ b/wifi7/hw.c
+@@ -904,7 +904,10 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
+ 					    struct ieee80211_sta *sta,
+ 					    struct ieee80211_hdr *hdr)
+ {
+-	if (!sta || ahvif->vdev_type != WMI_VDEV_TYPE_AP ||
++	struct ieee80211_vif *vif = ath12k_ahvif_to_vif(ahvif);
++
++	if (!sta || vif->type != NL80211_IFTYPE_AP ||
++	    ieee80211_vif_is_mld(vif) ||
+ 	    !ieee80211_is_data_present(hdr->frame_control))
+ 		return false;
+ 
+-- 
+2.56.1
+
