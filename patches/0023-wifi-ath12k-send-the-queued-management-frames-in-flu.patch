@@ -1,0 +1,190 @@
+From 91c96667ab806c5eec665bb4c3f0b94df09dc6b8 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:08:14 -0500
+Subject: [PATCH 23/24] wifi: ath12k: send the queued management frames in
+ flush
+
+The firmware is given at most 32 management frames at a time. A flush
+waits until no management frame is pending, and that includes the ones
+still queued on the host. The work that sends those needs the wiphy
+mutex, which the flush holds. With more than 32 frames pending the flush
+therefore always runs into its timeout of 5 seconds and blocks everything
+else that needs the mutex. A deauth sent just before the flush is still in
+the queue when mac80211 goes on to take the connection down.
+
+Send the queued frames from the flush itself, each time a completion
+makes room, and still never give the firmware more than the limit. Wake
+the waiter on every completion for this, and when a frame is queued. Count
+a frame as pending before it is queued, so that a flush can't miss it and
+the number given to the firmware is never taken as too low.
+
+A frame to an absent receiver takes 45 ms or more, so a long queue of
+injected frames can't be sent in 5 seconds. Try to send all frames for
+the first half of that time. A full queue to a receiver that answers
+takes about 1.5 seconds. Then drop the injected frames still in the
+queue and use the other half for the rest. The total wait stays as it
+was. An injected frame has no promise of delivery, while the frames of a
+connection have to go out before mac80211 continues.
+
+ath12k_mac_wait_tx_complete() empties the queue before it waits, so
+nothing changes for suspend.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 76 +++++++++++++++++++++++++++++++++++++++++++++++++----------
+ wmi.c |  6 ++---
+ 2 files changed, 66 insertions(+), 16 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index 048606d..abe54c6 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9308,7 +9308,9 @@ static void ath12k_mgmt_over_wmi_tx_purge(struct ath12k *ar)
+ 		ath12k_mgmt_over_wmi_tx_drop(ar, skb);
+ }
+ 
+-/* Drop the frames of @vif that haven't been given to the firmware yet */
++/* Drop frames that haven't been given to the firmware yet: those of @vif, or
++ * the injected ones of all interfaces if @vif is NULL.
++ */
+ static void ath12k_mgmt_over_wmi_tx_drop_queued(struct ath12k *ar,
+ 						struct ieee80211_vif *vif)
+ {
+@@ -9323,7 +9325,8 @@ static void ath12k_mgmt_over_wmi_tx_drop_queued(struct ath12k *ar,
+ 
+ 	spin_lock_irqsave(&q->lock, flags);
+ 	skb_queue_walk_safe(q, skb, tmp) {
+-		if (ATH12K_SKB_CB(skb)->vif != vif)
++		if (vif ? ATH12K_SKB_CB(skb)->vif != vif :
++			  !(IEEE80211_SKB_CB(skb)->flags & IEEE80211_TX_CTL_INJECTED))
+ 			continue;
+ 
+ 		__skb_unlink(skb, q);
+@@ -9503,6 +9506,18 @@ static int ath12k_mac_mgmt_frame_fill_elem_data(struct ath12k_link_vif *arvif,
+ 	return ath12k_mac_mgmt_action_frame_fill_elem_data(arvif, skb);
+ }
+ 
++/* Whether the firmware can be given another management frame. Those still
++ * queued are pending too. Read the queue length first: a frame is counted as
++ * pending before it is queued, so a new one can't make the result too low.
++ */
++static bool ath12k_mac_mgmt_tx_has_room(struct ath12k *ar)
++{
++	int queued = skb_queue_len_lockless(&ar->wmi_mgmt_tx_queue);
++
++	return atomic_read(&ar->num_pending_mgmt_tx) - queued <
++	       ATH12K_TX_MGMT_FW_INFLIGHT_MAX;
++}
++
+ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work *work)
+ {
+ 	struct ath12k *ar = container_of(work, struct ath12k, wmi_mgmt_tx_work);
+@@ -9515,12 +9530,8 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+ 
+ 	lockdep_assert_wiphy(wiphy);
+ 
+-	/* Frames still queued are pending but not yet given to the firmware;
+-	 * hold the rest until a tx completion requeues this work.
+-	 */
+-	while (atomic_read(&ar->num_pending_mgmt_tx) -
+-	       skb_queue_len(&ar->wmi_mgmt_tx_queue) <
+-	       ATH12K_TX_MGMT_FW_INFLIGHT_MAX &&
++	/* Hold the rest until a tx completion requeues this work */
++	while (ath12k_mac_mgmt_tx_has_room(ar) &&
+ 	       (skb = skb_dequeue(&ar->wmi_mgmt_tx_queue)) != NULL) {
+ 		skb_cb = ATH12K_SKB_CB(skb);
+ 		if (!skb_cb->vif) {
+@@ -9654,9 +9665,11 @@ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
+ 		return -ENOSPC;
+ 	}
+ 
+-	skb_queue_tail(q, skb);
+ 	atomic_inc(&ar->num_pending_mgmt_tx);
++	skb_queue_tail(q, skb);
+ 	wiphy_work_queue(ath12k_ar_to_hw(ar)->wiphy, &ar->wmi_mgmt_tx_work);
++	/* A flush holds the wiphy mutex and sends the frame itself */
++	wake_up(&ar->txmgmt_empty_waitq);
+ 
+ 	return 0;
+ }
+@@ -12887,8 +12900,39 @@ int ath12k_mac_op_set_frag_threshold(struct ieee80211_hw *hw,
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_set_frag_threshold);
+ 
++/* Send the queued management frames as the firmware completes earlier ones,
++ * and wait until all are completed. The work can't do that here, because it
++ * needs the wiphy mutex that the caller holds.
++ */
++static bool ath12k_mac_mgmt_tx_flush(struct ath12k *ar, unsigned long timeout)
++{
++	struct wiphy *wiphy = ath12k_ar_to_hw(ar)->wiphy;
++	unsigned long end = jiffies + timeout;
++	long time_left;
++
++	lockdep_assert_wiphy(wiphy);
++
++	for (;;) {
++		ath12k_mgmt_over_wmi_tx_work(wiphy, &ar->wmi_mgmt_tx_work);
++
++		if (!atomic_read(&ar->num_pending_mgmt_tx))
++			return true;
++
++		time_left = end - jiffies;
++		if (time_left <= 0)
++			return false;
++
++		wait_event_timeout(ar->txmgmt_empty_waitq,
++				   !atomic_read(&ar->num_pending_mgmt_tx) ||
++				   (!skb_queue_empty_lockless(&ar->wmi_mgmt_tx_queue) &&
++				    ath12k_mac_mgmt_tx_has_room(ar)),
++				   time_left);
++	}
++}
++
+ static int ath12k_mac_flush(struct ath12k *ar)
+ {
++	bool mgmt_done = true;
+ 	long time_left;
+ 	int ret = 0;
+ 
+@@ -12902,10 +12946,16 @@ static int ath12k_mac_flush(struct ath12k *ar)
+ 		ret = -ETIMEDOUT;
+ 	}
+ 
+-	time_left = wait_event_timeout(ar->txmgmt_empty_waitq,
+-				       (atomic_read(&ar->num_pending_mgmt_tx) == 0),
+-				       ATH12K_FLUSH_TIMEOUT);
+-	if (time_left == 0) {
++	/* Injected frames to an absent receiver can take far longer than the
++	 * timeout. If they hold up the queue, drop those not yet given to the
++	 * firmware, so that a frame such as a deauth behind them still goes out.
++	 */
++	if (!ath12k_mac_mgmt_tx_flush(ar, ATH12K_FLUSH_TIMEOUT / 2)) {
++		ath12k_mgmt_over_wmi_tx_drop_queued(ar, NULL);
++		mgmt_done = ath12k_mac_mgmt_tx_flush(ar, ATH12K_FLUSH_TIMEOUT / 2);
++	}
++
++	if (!mgmt_done) {
+ 		ath12k_warn(ar->ab,
+ 			    "failed to flush mgmt transmit queue, mgmt pkts pending %d\n",
+ 			    atomic_read(&ar->num_pending_mgmt_tx));
+diff --git a/wmi.c b/wmi.c
+index 8b45793..2f0b1eb 100644
+--- a/wmi.c
++++ b/wmi.c
+@@ -6516,9 +6516,9 @@ static int wmi_process_mgmt_tx_comp(struct ath12k *ar, u32 desc_id,
+ 	if (num_mgmt < 0)
+ 		WARN_ON_ONCE(1);
+ 
+-	if (!num_mgmt)
+-		wake_up(&ar->txmgmt_empty_waitq);
+-	else if (!skb_queue_empty(&ar->wmi_mgmt_tx_queue))
++	/* A flush waits for the last frame, but also for room to send more */
++	wake_up(&ar->txmgmt_empty_waitq);
++	if (!skb_queue_empty(&ar->wmi_mgmt_tx_queue))
+ 		wiphy_work_queue(ath12k_ar_to_hw(ar)->wiphy, &ar->wmi_mgmt_tx_work);
+ 
+ 	return 0;
+-- 
+2.56.1
+
