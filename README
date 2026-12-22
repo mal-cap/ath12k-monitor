@@ -28,7 +28,7 @@ Fixes in stock ath12k
 Installing
 ----------
 
-Linux 7.4.x only.
+Untested on Linux 7.4.
 
 * sudo dkms add .
 * sudo dkms install ath12k-monitor/7.4.0.1
