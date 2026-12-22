@@ -1,0 +1,108 @@
+From 03b6ef95ba8ec60dd581a9f21861590819bebea1 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:22 -0500
+Subject: [PATCH 14/31] wifi: ath12k: remove the FCS from raw frames in monitor
+ RX
+
+The hardware delivers management frames raw, with the FCS at the end.
+On chips without a separate monitor ring the monitor path passes them on
+with those four bytes and doesn't tell mac80211 that they are there. The
+trim in ath12k_dp_mon_rx_merg_msdus() trims to the current length and so
+does nothing.
+
+A capture shows four bytes of garbage after each management frame.
+
+Trim the FCS when the RX descriptor says the frame is raw, as the normal
+path does in ath12k_dp_rx_h_undecap_raw(). Native wifi frames come
+without an FCS and are left alone.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 31 ++++++++++++++++++++++++++-----
+ 1 file changed, 26 insertions(+), 5 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index e0d5622..8afe3e0 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2472,6 +2472,12 @@ ath12k_wifi7_dp_mon_tx_status_get_num_user(u16 tlv_tag,
+ 	return tlv_status;
+ }
+ 
++/* The parts of the RX descriptor the delivery needs */
++struct ath12k_wifi7_dp_mon_own_info {
++	u8 decap_type;
++	bool valid;
++};
++
+ static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
+ {
+ 	while (skb && ATH12K_SKB_RXCB(skb)->is_continuation)
+@@ -2480,22 +2486,24 @@ static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
+ 	return skb;
+ }
+ 
+-/* Read the errors before the MSDUs are merged: the merge moves the data
++/* Read them before the MSDUs are merged: the merge moves the data
+  * pointers past the descriptors.
+  *
+  * The MPDU start fields are valid in the first buffer of the MPDU, the
+  * MSDU end fields in the last buffer of each MSDU. The same fields of the
+- * other buffers hold whatever was in memory before.
++ * other buffers hold whatever was in memory before. info->valid stays
++ * false if an MSDU has no valid MSDU end.
+  *
+  * The error bits are collected from all MSDUs, as the FCS result is only
+  * known at the last one. The status ring doesn't carry them on these chips.
+  */
+ static void
+ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+-			     struct dp_mon_mpdu *mon_mpdu)
++			     struct dp_mon_mpdu *mon_mpdu,
++			     struct ath12k_wifi7_dp_mon_own_info *info)
+ {
+ 	struct ath12k_hal *hal = dp_pdev->dp->hal;
+-	struct hal_rx_desc_data msdu_info = {};
++	struct hal_rx_desc_data rx_info = {}, msdu_info = {};
+ 	struct hal_rx_desc *rx_desc, *lrx_desc;
+ 	struct sk_buff *msdu, *last_buf;
+ 
+@@ -2515,7 +2523,12 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+ 			return;
+ 
+ 		mon_mpdu->err_bitmap |= msdu_info.err_bitmap;
++		if (msdu == mon_mpdu->head)
++			rx_info = msdu_info;
+ 	}
++
++	info->valid = true;
++	info->decap_type = rx_info.decap_type;
+ }
+ 
+ static int
+@@ -2526,13 +2539,21 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ {
+ 	struct sk_buff *mon_skb, *skb_next, *header;
+ 	struct ieee80211_rx_status *rxs = &dp_pdev->rx_status;
++	struct ath12k_wifi7_dp_mon_own_info own_info = {};
+ 
+-	ath12k_wifi7_dp_mon_own_read(dp_pdev, mon_mpdu);
++	ath12k_wifi7_dp_mon_own_read(dp_pdev, mon_mpdu, &own_info);
+ 
+ 	mon_skb = ath12k_dp_mon_rx_merg_msdus(dp_pdev, mon_mpdu, ppduinfo, rxs);
+ 	if (!mon_skb)
+ 		goto mon_deliver_fail;
+ 
++	/* Raw frames, such as management frames, end with the FCS. The
++	 * hardware leaves it out of native wifi frames.
++	 */
++	if (own_info.valid && own_info.decap_type == DP_RX_DECAP_TYPE_RAW &&
++	    mon_skb->len > FCS_LEN)
++		pskb_trim(mon_skb, mon_skb->len - FCS_LEN);
++
+ 	header = mon_skb;
+ 	rxs->flag = 0;
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,88 @@
+From c10d8f4e143f170575ba6a930170bcd4302c8b6b Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:23 -0500
+Subject: [PATCH 28/31] wifi: ath12k: send other management frames before
+ injected ones
+
+Injected frames share one queue per radio with the auth, assoc, deauth and
+action frames of all interfaces. The firmware is given only 32 frames at a
+time. A frame to an absent receiver takes 45 ms or more, so a full queue
+of injected frames takes over 20 seconds. mac80211 waits at most about a
+second for an auth frame to go out and tries three times, so a connection
+attempt fails before its first frame is sent.
+
+Put a frame that isn't injected before the first injected one in the
+queue. The order within each of the two kinds stays the same. Such a
+frame then waits only for the frames that the firmware already holds. Let
+the queue take more of these frames when injected ones have filled it, as
+they would be refused otherwise.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 34 ++++++++++++++++++++++++++++++++--
+ 1 file changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index b4b6966..86ff35e 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9653,10 +9653,36 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+ 	}
+ }
+ 
++/* Injected frames go to the end of the queue, all others before the first
++ * injected one.
++ */
++static void ath12k_mac_mgmt_tx_enqueue(struct sk_buff_head *q,
++				       struct sk_buff *skb)
++{
++	struct sk_buff *pos;
++	unsigned long flags;
++
++	spin_lock_irqsave(&q->lock, flags);
++
++	if (IEEE80211_SKB_CB(skb)->flags & IEEE80211_TX_CTL_INJECTED) {
++		__skb_queue_tail(q, skb);
++	} else {
++		skb_queue_walk(q, pos)
++			if (IEEE80211_SKB_CB(pos)->flags & IEEE80211_TX_CTL_INJECTED)
++				break;
++
++		/* Without an injected frame, pos is the queue head */
++		__skb_queue_before(q, pos, skb);
++	}
++
++	spin_unlock_irqrestore(&q->lock, flags);
++}
++
+ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
+ 		       bool is_prb_rsp)
+ {
+ 	struct sk_buff_head *q = &ar->wmi_mgmt_tx_queue;
++	u32 max_queued = ATH12K_TX_MGMT_NUM_PENDING_MAX;
+ 
+ 	if (test_bit(ATH12K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags))
+ 		return -ESHUTDOWN;
+@@ -9673,13 +9699,17 @@ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
+ 		return -ENOSPC;
+ 	}
+ 
+-	if (skb_queue_len_lockless(q) >= ATH12K_TX_MGMT_NUM_PENDING_MAX) {
++	/* Injected frames can't use up the room of the others */
++	if (!(IEEE80211_SKB_CB(skb)->flags & IEEE80211_TX_CTL_INJECTED))
++		max_queued *= 2;
++
++	if (skb_queue_len_lockless(q) >= max_queued) {
+ 		ath12k_warn(ar->ab, "mgmt tx queue is full\n");
+ 		return -ENOSPC;
+ 	}
+ 
+ 	atomic_inc(&ar->num_pending_mgmt_tx);
+-	skb_queue_tail(q, skb);
++	ath12k_mac_mgmt_tx_enqueue(q, skb);
+ 	wiphy_work_queue(ath12k_ar_to_hw(ar)->wiphy, &ar->wmi_mgmt_tx_work);
+ 	/* A flush holds the wiphy mutex and sends the frame itself */
+ 	wake_up(&ar->txmgmt_empty_waitq);
+-- 
+2.56.1
+

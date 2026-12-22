@@ -1,0 +1,65 @@
+From f96d194915b7c8809d228d65fbe9f2edd153cb6d Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:22 -0500
+Subject: [PATCH 15/31] wifi: ath12k: set the RX flags of each MSDU afresh in
+ monitor RX
+
+The monitor path delivers the MSDUs of an A-MSDU one by one with the same
+RX status. ath12k_dp_mon_rx_deliver_msdu() adds a radiotap HE header if
+RX_FLAG_RADIOTAP_HE isn't set, and then sets it. This is the case for HE MU
+frames. The flag is still set for the next MSDU, which then doesn't get the
+header. mac80211 expects it and removes the start of the frame instead.
+
+Start with the flags of the MPDU for each MSDU.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 18 +++++++-----------
+ 1 file changed, 7 insertions(+), 11 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 8afe3e0..b29b7bb 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2540,6 +2540,7 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	struct sk_buff *mon_skb, *skb_next, *header;
+ 	struct ieee80211_rx_status *rxs = &dp_pdev->rx_status;
+ 	struct ath12k_wifi7_dp_mon_own_info own_info = {};
++	u32 flags = 0;
+ 
+ 	ath12k_wifi7_dp_mon_own_read(dp_pdev, mon_mpdu, &own_info);
+ 
+@@ -2555,24 +2556,19 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 		pskb_trim(mon_skb, mon_skb->len - FCS_LEN);
+ 
+ 	header = mon_skb;
+-	rxs->flag = 0;
+ 
+ 	if (mon_mpdu->err_bitmap & HAL_RX_MPDU_ERR_FCS)
+-		rxs->flag = RX_FLAG_FAILED_FCS_CRC;
++		flags = RX_FLAG_FAILED_FCS_CRC;
+ 
+ 	do {
+ 		skb_next = mon_skb->next;
+-		if (!skb_next)
+-			rxs->flag &= ~RX_FLAG_AMSDU_MORE;
+-		else
+-			rxs->flag |= RX_FLAG_AMSDU_MORE;
+ 
+-		if (mon_skb == header) {
+-			header = NULL;
+-			rxs->flag &= ~RX_FLAG_ALLOW_SAME_PN;
+-		} else {
++		/* the radiotap flags describe what was added to one skb */
++		rxs->flag = flags;
++		if (skb_next)
++			rxs->flag |= RX_FLAG_AMSDU_MORE;
++		if (mon_skb != header)
+ 			rxs->flag |= RX_FLAG_ALLOW_SAME_PN;
+-		}
+ 		rxs->flag |= RX_FLAG_ONLY_MONITOR;
+ 
+ 		ath12k_dp_mon_update_radiotap(dp_pdev, ppduinfo, mon_skb, rxs);
+-- 
+2.56.1
+

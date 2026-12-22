@@ -1,0 +1,335 @@
+From e361d911060fd12f99718617702dde66c52382f5 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:23 -0500
+Subject: [PATCH 24/31] wifi: ath12k: accept frames that were sent again in
+ monitor RX
+
+On chips without rxdma1, the monitor path gives the frames for our own
+interfaces to mac80211 without the REO, so nothing puts them in order. When
+a frame of an A-MPDU is lost on the air, the peer sends it again after
+later ones. Its PN is then below mac80211's counter, and it is dropped as a
+replay. The hardware has acknowledged it, so TCP has to recover the data.
+On WCN7850, 158 to 276 frames were dropped in this way in three downloads
+beside a monitor.
+
+Note which of the last 1024 PNs of each TID were given. Accept a frame with
+a lower PN than the highest one if it is within this window, wasn't given
+before, and is above all PNs the REO passed. Tell mac80211 that its PN was
+checked. TCP can handle data that is out of order.
+
+Frames with a PN that was given before now only go to the monitor.
+mac80211 can't be relied on for them, as it doesn't raise its counter for
+late frames. It still checks the PN of all other frames. TKIP frames and
+fragments are never accepted late.
+
+If neither path has given a frame since the key was installed, treat the
+lower PNs as given. The same key is installed again after a firmware
+restart, and frames from before it must not be accepted twice. Go on from
+mac80211's counter for the key in this case.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp_peer.c      |  1 +
+ dp_peer.h      |  4 ++++
+ dp_rx.c        | 54 ++++++++++++++++++++++++++++++++++++--------------
+ dp_rx.h        | 10 ++++++++--
+ mac.c          |  2 +-
+ wifi7/dp_mon.c | 53 ++++++++++++++++++++++++++++++++++++++++++++++---
+ 6 files changed, 103 insertions(+), 21 deletions(-)
+
+diff --git a/dp_peer.c b/dp_peer.c
+index bb5341b..0fc3eb2 100644
+--- a/dp_peer.c
++++ b/dp_peer.c
+@@ -470,6 +470,7 @@ int ath12k_dp_peer_create(struct ath12k_dp_hw *dp_hw, u8 *addr,
+ 	if (!dp_peer)
+ 		return -ENOMEM;
+ 
++	spin_lock_init(&dp_peer->mon_pn_lock);
+ 	ether_addr_copy(dp_peer->addr, addr);
+ 	dp_peer->sta = params->sta;
+ 	dp_peer->is_mlo = params->is_mlo;
+diff --git a/dp_peer.h b/dp_peer.h
+index fdb310e..2bfd983 100644
+--- a/dp_peer.h
++++ b/dp_peer.h
+@@ -160,6 +160,10 @@ struct ath12k_dp_peer {
+ 	 */
+ 	bool reo_pn_drop[DP_REO_DST_RING_MAX + 1];
+ 
++	/* Protects mon_pn, mon_synced_pn and mon_pn_seen of all TIDs. The
++	 * REO path only reads mon_pn.
++	 */
++	spinlock_t mon_pn_lock;
+ 	/* enum ath12k_dp_peer_pn_state, only used on chips without rxdma1 */
+ 	u8 pn_state;
+ 	/* until pn_rekey_end the REO may still release frames of the
+diff --git a/dp_rx.c b/dp_rx.c
+index bdb9b75..6fa7d79 100644
+--- a/dp_rx.c
++++ b/dp_rx.c
+@@ -1652,22 +1652,43 @@ u64 ath12k_dp_rx_desc_get_pn(struct ath12k_hal *hal, struct hal_rx_desc *desc,
+ }
+ EXPORT_SYMBOL(ath12k_dp_rx_desc_get_pn);
+ 
++/* mac80211's RX PN counter of a key for a TID */
++static u64 ath12k_dp_rx_key_get_rx_pn(struct ieee80211_key_conf *key, int tid)
++{
++	struct ieee80211_key_seq seq;
++	u64 pn = 0;
++	int i;
++
++	switch (key->cipher) {
++	case WLAN_CIPHER_SUITE_TKIP:
++		ieee80211_get_key_rx_seq(key, tid, &seq);
++		return (u64)seq.tkip.iv32 << 16 | seq.tkip.iv16;
++	case WLAN_CIPHER_SUITE_CCMP:
++	case WLAN_CIPHER_SUITE_CCMP_256:
++	case WLAN_CIPHER_SUITE_GCMP:
++	case WLAN_CIPHER_SUITE_GCMP_256:
++		/* same layout for CCMP and GCMP, most significant byte first */
++		ieee80211_get_key_rx_seq(key, tid, &seq);
++		for (i = 0; i < IEEE80211_CCMP_PN_LEN; i++)
++			pn = pn << 8 | seq.ccmp.pn[i];
++		return pn;
++	default:
++		return 0;
++	}
++}
++
+ /* Raise mac80211's RX PN counter of a key for a TID to at least pn */
+ void ath12k_dp_rx_key_raise_rx_pn(struct ieee80211_key_conf *key, int tid,
+ 				  u64 pn)
+ {
+ 	struct ieee80211_key_seq seq;
+-	u64 cur = 0;
+-	u8 *p;
+ 	int i;
+ 
+-	ieee80211_get_key_rx_seq(key, tid, &seq);
++	if (ath12k_dp_rx_key_get_rx_pn(key, tid) >= pn)
++		return;
+ 
+ 	switch (key->cipher) {
+ 	case WLAN_CIPHER_SUITE_TKIP:
+-		cur = (u64)seq.tkip.iv32 << 16 | seq.tkip.iv16;
+-		if (cur >= pn)
+-			return;
+ 		seq.tkip.iv32 = pn >> 16;
+ 		seq.tkip.iv16 = pn & 0xffff;
+ 		break;
+@@ -1675,14 +1696,8 @@ void ath12k_dp_rx_key_raise_rx_pn(struct ieee80211_key_conf *key, int tid,
+ 	case WLAN_CIPHER_SUITE_CCMP_256:
+ 	case WLAN_CIPHER_SUITE_GCMP:
+ 	case WLAN_CIPHER_SUITE_GCMP_256:
+-		/* same layout for CCMP and GCMP, most significant byte first */
+-		p = seq.ccmp.pn;
+-		for (i = 0; i < IEEE80211_CCMP_PN_LEN; i++)
+-			cur = cur << 8 | p[i];
+-		if (cur >= pn)
+-			return;
+ 		for (i = IEEE80211_CCMP_PN_LEN - 1; i >= 0; i--, pn >>= 8)
+-			p[i] = pn & 0xff;
++			seq.ccmp.pn[i] = pn & 0xff;
+ 		break;
+ 	default:
+ 		return;
+@@ -1710,19 +1725,28 @@ void ath12k_dp_rx_peer_pn_stop(struct ath12k_dp_peer *peer)
+ /* Start the PN state again for a new pairwise key. The peer must be stopped
+  * and ath12k_dp_rx_flush_old_key() called before, so nothing uses the state
+  * now, and this must come before the key is given to the firmware.
++ *
++ * After a firmware restart the same key is installed again. Go on from
++ * mac80211's counter then, and treat the PNs below it as given.
+  */
+-void ath12k_dp_rx_peer_pn_start(struct ath12k_dp_peer *peer)
++void ath12k_dp_rx_peer_pn_start(struct ath12k_dp_peer *peer,
++				struct ieee80211_key_conf *key)
+ {
+ 	struct ath12k_dp_rx_tid *rx_tid;
++	u64 pn;
+ 	int i;
+ 
++	spin_lock_bh(&peer->mon_pn_lock);
+ 	for (i = 0; i <= IEEE80211_NUM_TIDS; i++) {
+ 		rx_tid = &peer->rx_tid[i];
+ 		rx_tid->reo_pn_prev = atomic64_read(&rx_tid->reo_pn);
+ 		atomic64_set(&rx_tid->reo_pn, 0);
+-		WRITE_ONCE(rx_tid->mon_pn, 0);
++		pn = ath12k_dp_rx_key_get_rx_pn(key, i < IEEE80211_NUM_TIDS ? i : 0);
++		WRITE_ONCE(rx_tid->mon_pn, pn);
+ 		rx_tid->mon_synced_pn = 0;
++		bitmap_fill(rx_tid->mon_pn_seen, ATH12K_DP_RX_MON_PN_WINDOW);
+ 	}
++	spin_unlock_bh(&peer->mon_pn_lock);
+ 
+ 	peer->pn_rekey = peer->pn_state == ATH12K_DP_PEER_PN_KEY_CHANGE;
+ 	peer->pn_rekey_end = jiffies +
+diff --git a/dp_rx.h b/dp_rx.h
+index 5c58d96..57e3e35 100644
+--- a/dp_rx.h
++++ b/dp_rx.h
+@@ -17,6 +17,9 @@ struct ath12k_reoq_buf {
+ 	u32 size;
+ };
+ 
++/* How far below the highest PN a late frame may be in the monitor path */
++#define ATH12K_DP_RX_MON_PN_WINDOW	1024
++
+ struct ath12k_dp_rx_tid {
+ 	u8 tid;
+ 	u32 ba_win_sz;
+@@ -38,12 +41,14 @@ struct ath12k_dp_rx_tid {
+ 	 * bypasses the REO (chips without rxdma1): the highest PN the REO
+ 	 * passed, the highest given by the monitor path, and the REO's
+ 	 * highest last copied into mac80211. reo_pn_prev is reo_pn at the end
+-	 * of the previous key.
++	 * of the previous key. mon_pn_seen has a bit for each of the last PNs
++	 * up to mon_pn, set if the monitor path gave the frame.
+ 	 */
+ 	atomic64_t reo_pn;
+ 	u64 reo_pn_prev;
+ 	u64 mon_pn;
+ 	u64 mon_synced_pn;
++	DECLARE_BITMAP(mon_pn_seen, ATH12K_DP_RX_MON_PN_WINDOW);
+ };
+ 
+ struct ath12k_dp_rx_tid_rxq {
+@@ -215,7 +220,8 @@ u64 ath12k_dp_rx_desc_get_pn(struct ath12k_hal *hal, struct hal_rx_desc *desc,
+ void ath12k_dp_rx_key_raise_rx_pn(struct ieee80211_key_conf *key, int tid,
+ 				  u64 pn);
+ void ath12k_dp_rx_peer_pn_stop(struct ath12k_dp_peer *peer);
+-void ath12k_dp_rx_peer_pn_start(struct ath12k_dp_peer *peer);
++void ath12k_dp_rx_peer_pn_start(struct ath12k_dp_peer *peer,
++				struct ieee80211_key_conf *key);
+ void ath12k_dp_rx_mark_old_key(struct ath12k_base *ab);
+ void ath12k_dp_rx_flush_old_key(struct ath12k_base *ab);
+ 
+diff --git a/mac.c b/mac.c
+index d800f9c..4c18208 100644
+--- a/mac.c
++++ b/mac.c
+@@ -6145,7 +6145,7 @@ static void ath12k_mac_pn_key_change(struct ath12k_link_vif *arvif,
+ 							 peer_addr);
+ 	if (peer && peer->dp_peer) {
+ 		peer->dp_peer->keys[key->keyidx] = NULL;
+-		ath12k_dp_rx_peer_pn_start(peer->dp_peer);
++		ath12k_dp_rx_peer_pn_start(peer->dp_peer, key);
+ 	}
+ 	spin_unlock_bh(&dp->dp_lock);
+ }
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 6f1fac6..e8cb46a 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2585,7 +2585,9 @@ struct ath12k_wifi7_dp_mon_own_info {
+ 	bool decrypted;
+ 	bool mcbc;
+ 	bool qos;
++	bool frag;
+ 	bool new_pn;
++	bool late_pn;
+ };
+ 
+ static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
+@@ -2654,6 +2656,7 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+ 					    rx_info.enctype);
+ 	ath12k_dp_rx_desc_get_dot11_hdr(hal, rx_desc, &hdr);
+ 	info->qos = ieee80211_is_data_qos(hdr.frame_control);
++	info->frag = ieee80211_is_frag(&hdr);
+ }
+ 
+ /* The hardware has decrypted the frame and delivers it in native wifi
+@@ -2723,6 +2726,31 @@ ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *i
+ 	return RX_FLAG_DECRYPTED;
+ }
+ 
++/* Raise the highest PN given from the monitor path. The bits of the PNs that
++ * were skipped are from older PNs.
++ *
++ * Without any earlier PN from either path, the key may have been in use before
++ * a firmware restart. The lower PNs may have been given then, so don't accept
++ * them now.
++ */
++static void ath12k_wifi7_dp_mon_pn_raise(struct ath12k_dp_rx_tid *rx_tid,
++					 u64 pn, u64 reo_pn)
++{
++	u64 old = rx_tid->mon_pn;
++
++	if (!old && !reo_pn)
++		bitmap_fill(rx_tid->mon_pn_seen, ATH12K_DP_RX_MON_PN_WINDOW);
++	else if (pn - old >= ATH12K_DP_RX_MON_PN_WINDOW)
++		bitmap_zero(rx_tid->mon_pn_seen, ATH12K_DP_RX_MON_PN_WINDOW);
++	else
++		while (++old < pn)
++			__clear_bit(old % ATH12K_DP_RX_MON_PN_WINDOW,
++				    rx_tid->mon_pn_seen);
++
++	__set_bit(pn % ATH12K_DP_RX_MON_PN_WINDOW, rx_tid->mon_pn_seen);
++	WRITE_ONCE(rx_tid->mon_pn, pn);
++}
++
+ /* Hand the PN state over from the REO (see ath12k_wifi7_dp_rx_h_pn_reo()):
+  * raise mac80211's counter to the highest PN the REO passed, so a frame
+  * received before the monitor started can't be replayed now, and note the
+@@ -2730,10 +2758,19 @@ ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *i
+  * monitor stops. Group frames need neither: mac80211 checks their PN on
+  * both paths. Return false if there is no peer or key to do it for, or the
+  * key is being changed, as the frame can't be given to the interface then.
++ * Also return false for a PN that was given before. mac80211 would accept it
++ * if its counter is lower, as it doesn't raise it for frames it drops, for
++ * example before it has the key, or for late ones.
+  *
+  * info->new_pn is set if the PN is above all PNs seen on both paths. Only
+  * then may the later MSDUs of an A-MSDU have the PN of the first one.
+  * Otherwise they would be accepted from a replayed A-MSDU.
++ *
++ * Nothing puts the frames in order on this path, so a frame that the peer had
++ * to send again comes after later ones. mac80211 would drop it as a replay.
++ * info->late_pn is set for such a frame if its PN is within the window, was
++ * not given before and is above all PNs the REO passed. mac80211 checks TKIP
++ * and the order of fragments itself, so these can't be late.
+  */
+ static bool
+ ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
+@@ -2768,17 +2805,25 @@ ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
+ 	if (!key)
+ 		goto unlock;
+ 
++	spin_lock_bh(&peer->mon_pn_lock);
++
+ 	reo_pn = atomic64_read(&rx_tid->reo_pn);
+ 	if (reo_pn > rx_tid->mon_synced_pn) {
+ 		ath12k_dp_rx_key_raise_rx_pn(key, info->qos ? info->tid : 0,
+ 					     reo_pn);
+ 		rx_tid->mon_synced_pn = reo_pn;
+ 	}
+-	if (pn > READ_ONCE(rx_tid->mon_pn)) {
+-		WRITE_ONCE(rx_tid->mon_pn, pn);
++	if (pn > rx_tid->mon_pn) {
++		ath12k_wifi7_dp_mon_pn_raise(rx_tid, pn, reo_pn);
+ 		info->new_pn = pn > reo_pn;
++	} else if (!tkip && !info->frag && pn > reo_pn &&
++		   rx_tid->mon_pn - pn < ATH12K_DP_RX_MON_PN_WINDOW) {
++		info->late_pn = !__test_and_set_bit(pn % ATH12K_DP_RX_MON_PN_WINDOW,
++						    rx_tid->mon_pn_seen);
+ 	}
+-	ret = true;
++
++	spin_unlock_bh(&peer->mon_pn_lock);
++	ret = info->new_pn || info->late_pn;
+ 
+ unlock:
+ 	rcu_read_unlock();
+@@ -2881,6 +2926,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 		if (!crypt_flags || mon_mpdu->old_key ||
+ 		    (!mgmt && !ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info)))
+ 			own = false;
++		else if (own_info.late_pn)
++			crypt_flags |= RX_FLAG_PN_VALIDATED;
+ 	}
+ 
+ 	do {
+-- 
+2.56.1
+

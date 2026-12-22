@@ -1,0 +1,115 @@
+From 2e213ba700a9fd04e973ffcb29134a323047a630 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:22 -0500
+Subject: [PATCH 21/31] wifi: ath12k: give protected management frames from
+ monitor RX to our interfaces
+
+The hardware delivers management frames raw. The hand-back to our own
+interfaces takes a protected frame only in native wifi format, so protected
+deauthentication, SA Query and block-ack action frames reach the monitor
+alone. A capture beside a station on a WPA3 network shows such frames
+addressed to it. Networks with multi-link operation always protect them.
+
+A raw decrypted frame is not like a data frame. The capture shows that it
+still has the security header and the MIC from the air. The firmware passes
+these frames on over WMI in the same form, and ath12k_mgmt_rx_event() gives
+them to mac80211 with only RX_FLAG_DECRYPTED set.
+
+Do the same here. mac80211 then checks the PN in the frame against its
+counter for management frames, which both paths share, and removes the
+security header and the MIC. A second copy or a replay fails that check.
+Leave the header rebuild and the PN hand-over with the REO to data frames.
+
+Take only unicast robust management frames that the hardware has decrypted
+with CCMP or GCMP. Other protected management frames and raw protected data
+frames stay with the monitor.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 47 ++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 44 insertions(+), 3 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 2ce52e2..f6f6cda 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2687,6 +2687,41 @@ ath12k_wifi7_dp_mon_own_crypto(const struct ath12k_wifi7_dp_mon_own_info *info)
+ 	       RX_FLAG_MMIC_STRIPPED | RX_FLAG_ICV_STRIPPED;
+ }
+ 
++/* Management frames are delivered raw. The hardware decrypts a protected one
++ * in place and leaves the security header and the MIC in the frame, as in
++ * those the firmware passes on over WMI. With only RX_FLAG_DECRYPTED set,
++ * mac80211 checks the PN from the frame against its counter for management
++ * frames and then removes both. If the same frame also comes over WMI, the
++ * second copy fails that check.
++ *
++ * mac80211 does this for robust management frames and pairwise CCMP or GCMP
++ * keys only, so refuse everything else.
++ */
++static u32
++ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *info,
++				    struct sk_buff *skb)
++{
++	const struct ieee80211_hdr *hdr = (const struct ieee80211_hdr *)skb->data;
++
++	switch (info->enctype) {
++	case HAL_ENCRYPT_TYPE_CCMP_128:
++	case HAL_ENCRYPT_TYPE_CCMP_256:
++	case HAL_ENCRYPT_TYPE_GCMP_128:
++	case HAL_ENCRYPT_TYPE_AES_GCMP_256:
++		break;
++	default:
++		return 0;
++	}
++
++	if (!info->decrypted || info->decap_type != DP_RX_DECAP_TYPE_RAW ||
++	    !ieee80211_has_protected(hdr->frame_control) ||
++	    is_multicast_ether_addr(hdr->addr1) ||
++	    !ieee80211_is_robust_mgmt_frame(skb))
++		return 0;
++
++	return RX_FLAG_DECRYPTED;
++}
++
+ static int
+ ath12k_wifi7_dp_mon_own_rebuild(struct sk_buff *msdu,
+ 				const struct ath12k_wifi7_dp_mon_own_info *info)
+@@ -2747,7 +2782,7 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	struct ath12k_wifi7_dp_mon_own_info own_info = {};
+ 	struct ieee80211_hdr *hdr;
+ 	u32 crypt_flags = 0, flags = 0;
+-	bool own, msdu_own;
++	bool own, msdu_own, mgmt;
+ 
+ 	ath12k_wifi7_dp_mon_own_read(dp_pdev, mon_mpdu, &own_info);
+ 
+@@ -2770,9 +2805,15 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	own = own_info.valid &&
+ 	      ath12k_wifi7_dp_mon_is_own(dp_pdev, mon_mpdu, mon_skb);
+ 	hdr = (struct ieee80211_hdr *)mon_skb->data;
++	mgmt = ieee80211_is_mgmt(hdr->frame_control);
+ 	if (own && (ieee80211_has_protected(hdr->frame_control) ||
+ 		    own_info.decrypted)) {
+-		crypt_flags = ath12k_wifi7_dp_mon_own_crypto(&own_info);
++		if (mgmt)
++			crypt_flags = ath12k_wifi7_dp_mon_own_mgmt_crypto(&own_info,
++									  mon_skb);
++		else
++			crypt_flags = ath12k_wifi7_dp_mon_own_crypto(&own_info);
++
+ 		if (!crypt_flags)
+ 			own = false;
+ 	}
+@@ -2794,7 +2835,7 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 								   mon_skb);
+ 		}
+ 
+-		if (msdu_own && crypt_flags &&
++		if (msdu_own && crypt_flags && !mgmt &&
+ 		    ath12k_wifi7_dp_mon_own_rebuild(mon_skb, &own_info))
+ 			msdu_own = false;
+ 		if (msdu_own)
+-- 
+2.56.1
+

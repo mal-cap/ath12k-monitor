@@ -1,0 +1,59 @@
+From 5584c4c83f6d5739e3a39162116a0a015feb8c63 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:07:18 -0500
+Subject: [PATCH 10/31] wifi: ath12k: free only the management frames of the
+ deleted link
+
+Deleting a vdev frees the management frames that the firmware still
+holds for it. The check compares only the interface. Two links of an MLO
+interface can be on the same radio, and then deleting the vdev of one link
+also frees the frames of the other.
+
+The firmware still has those frames. Their buffers are unmapped and
+freed while it may read them, and their completions are reported as
+invalid.
+
+Compare the link as well. The frames of the other link are freed by their
+completion or when its own vdev is deleted.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index c902545..a5813b8 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9216,8 +9216,8 @@ void ath12k_mac_tx_mgmt_pending_free(struct ath12k *ar)
+ 		ath12k_mac_tx_mgmt_free(ar, buf_id);
+ }
+ 
+-static void ath12k_mac_vif_txmgmt_cleanup(struct ath12k *ar,
+-					  struct ieee80211_vif *vif)
++static void ath12k_mac_link_txmgmt_cleanup(struct ath12k *ar,
++					   struct ieee80211_vif *vif, u8 link_id)
+ {
+ 	struct ath12k_skb_cb *skb_cb;
+ 	struct sk_buff *skb;
+@@ -9225,7 +9225,7 @@ static void ath12k_mac_vif_txmgmt_cleanup(struct ath12k *ar,
+ 
+ 	idr_for_each_entry(&ar->txmgmt_idr, skb, buf_id) {
+ 		skb_cb = ATH12K_SKB_CB(skb);
+-		if (skb_cb->vif == vif)
++		if (skb_cb->vif == vif && skb_cb->link_id == link_id)
+ 			ath12k_mac_tx_mgmt_free(ar, buf_id);
+ 	}
+ }
+@@ -11047,7 +11047,7 @@ err_vdev_del:
+ 	ath12k_peer_cleanup(ar, arvif->vdev_id);
+ 	ath12k_ahvif_put_link_cache(ahvif, arvif->link_id);
+ 
+-	ath12k_mac_vif_txmgmt_cleanup(ar, vif);
++	ath12k_mac_link_txmgmt_cleanup(ar, vif, arvif->link_id);
+ 
+ 	ath12k_mac_vif_unref(ath12k_ab_to_dp(ab), vif);
+ 
+-- 
+2.56.1
+

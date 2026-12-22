@@ -1,0 +1,106 @@
+From 8329c8321ef1f36f97ff2096bab020824619951d Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 20:35:44 -0500
+Subject: [PATCH 08/31] wifi: ath12k: check the buffer lengths of each MSDU in
+ monitor RX
+
+On chips without rxdma1 the monitor path works out how much of each RX
+buffer is filled from the MSDU length the hardware reports. For an MSDU
+that spans several buffers it keeps a flag and the length used so far,
+and it never resets them. The next MSDU of the same MPDU is then taken
+for the end of the previous one, and its length minus the old total
+wraps around.
+
+The wrapped length goes to ath12k_dp_pkt_set_pktlen() unchecked. Depending
+on its value the buffer is dropped, skb_put() panics, or the skb is
+accepted with a length that doesn't match its data. An A-MSDU whose first
+MSDU spans two buffers and whose second one is short is enough, so the
+sender of the frame controls it. This is in the stock driver.
+
+Reset the state at the last buffer of each MSDU. Also drop the MPDU if a
+length is longer than the buffer or has wrapped, whatever the reason. The
+remaining buffers of a dropped MPDU are still counted and returned.
+
+Free the buffers already collected when an MPDU is dropped part way. They
+were delivered as if they were the whole MPDU.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 27 ++++++++++++++++++++++++---
+ 1 file changed, 24 insertions(+), 3 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 1e29c13..c801ae9 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -53,6 +53,8 @@ ath12k_wifi7_dp_mon_get_buf_len(struct hal_rx_msdu_desc_info *info,
+ 		else
+ 			*frag_len = info->msdu_len;
+ 
++		*is_frag = false;
++		*total_len = 0;
+ 		*msdu_cnt -= 1;
+ 	}
+ }
+@@ -2631,7 +2633,7 @@ ath12k_wifi7_dp_rx_mon_mpdu_pop(struct ath12k *ar, int mac_id,
+ 	struct ath12k_buffer_addr *p_buf_addr_info, *p_last_buf_addr_info;
+ 	u32 msdu_ppdu_id = 0, msdu_cnt = 0, total_len = 0, frag_len = 0;
+ 	u32 rx_buf_size, rx_pkt_offset, sw_cookie;
+-	bool is_frag, is_first_msdu, drop_mpdu = false;
++	bool is_frag, is_first_msdu, drop_mpdu = false, bad_len = false;
+ 	struct hal_reo_entrance_ring *ent_desc =
+ 		(struct hal_reo_entrance_ring *)ring_entry;
+ 	u32 rx_bufs_used = 0, i = 0, desc_bank = 0;
+@@ -2669,7 +2671,7 @@ ath12k_wifi7_dp_rx_mon_mpdu_pop(struct ath12k *ar, int mac_id,
+ 
+ 	is_frag = false;
+ 	is_first_msdu = true;
+-	rx_pkt_offset = sizeof(struct hal_rx_desc);
++	rx_pkt_offset = ab->hal.hal_desc_sz;
+ 
+ 	do {
+ 		if (pmon->mon_last_linkdesc_paddr == paddr) {
+@@ -2764,8 +2766,17 @@ ath12k_wifi7_dp_rx_mon_mpdu_pop(struct ath12k *ar, int mac_id,
+ 							&frag_len, &msdu_cnt);
+ 			rx_buf_size = rx_pkt_offset + l2_hdr_offset + frag_len;
+ 
+-			if (ath12k_dp_pkt_set_pktlen(msdu, rx_buf_size)) {
++			/* The lengths come from the hardware, and frag_len has
++			 * wrapped if the MSDU is shorter than its earlier
++			 * buffers. The rest of the MPDU is still walked, to
++			 * give its buffers back and keep msdu_cnt right.
++			 */
++			if (bad_len ||
++			    frag_len > DP_RX_BUFFER_SIZE - rx_pkt_offset - l2_hdr_offset ||
++			    ath12k_dp_pkt_set_pktlen(msdu, rx_buf_size)) {
++				bad_len = true;
+ 				dev_kfree_skb_any(msdu);
++				msdu = NULL;
+ 				goto next_msdu;
+ 			}
+ 
+@@ -2797,11 +2808,21 @@ next_msdu:
+ 
+ 	} while (paddr && msdu_cnt);
+ 
++	if (bad_len)
++		pmon->rx_mon_stats.dest_mpdu_drop++;
++
+ 	spin_unlock_bh(&pmon->mon_lock);
+ 
+ 	if (last)
+ 		last->next = NULL;
+ 
++	/* don't deliver the part of a dropped MPDU that came before */
++	if (drop_mpdu || bad_len) {
++		kfree_skb_list(*head_msdu);
++		*head_msdu = NULL;
++		last = NULL;
++	}
++
+ 	*tail_msdu = last;
+ 
+ 	if (msdu_cnt == 0)
+-- 
+2.56.1
+
