@@ -25,17 +25,22 @@ Notes
 * Secure Boot: the DKMS signing key must be enrolled.
 * Shared mode (a monitor up beside a connected station): the station's
   downloads are very slow until the monitor is removed.
+* A monitor up beside an AP: new clients cannot join the AP, and
+  traffic to connected ones can stall until the monitor is removed.
+* The firmware can crash while a monitor runs. This is rare. The card
+  restarts by itself and the connection comes back.
 * Shared mode on a multi-link network (e.g. Wi-Fi 7 MLO): mac80211
   drops injected frames and none are sent.
 * Injected frames are sent at the rate given in their radiotap header.
   Frames without one go at the firmware's lowest rate: 1 Mbit/s on
-  2.4 GHz, 6 Mbit/s on 5 GHz.
-* Injected data frames addressed to a station of an AP interface go
-  out on the data path instead. The firmware picks their rate and
-  ignores the radiotap one. On a WPA2 AP the firmware holds them
-  until the station's keys are set.
+  2.4 GHz, 6 Mbit/s on 5 GHz. The bandwidth in the header is ignored.
+  VHT MCS 9 does not exist at 20 MHz and goes at the lowest rate.
+* Injected data frames addressed to a station of an open AP interface
+  go out on the data path instead. The firmware picks their rate and
+  ignores the radiotap one. On an encrypted AP they go out like other
+  injected frames.
 * 5 GHz AP mode and injection: a card left on the world regulatory
   domain cannot use them. To make the card follow the system's
   country, add "options ath12k user_reg_hints=1" to
   /etc/modprobe.d/ath12k.conf and reload the module. The system's
-  country must be the one you are in.
+  country must be the one you are in. It is kept after suspend.
