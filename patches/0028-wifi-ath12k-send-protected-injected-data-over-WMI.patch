@@ -1,0 +1,70 @@
+From c89196b63e27323fe888863fa12f0243f2413b1f Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:27:31 -0500
+Subject: [PATCH 28/29] wifi: ath12k: send protected injected data over WMI
+
+Injected data to a station of our AP is sent on the data path, raw and
+unencrypted. If the program encrypted the frame itself, the Protected bit
+is set and mac80211 gives no key. ath12k_wifi7_dp_tx() takes such a frame
+for software encrypted group traffic. It adds HTT metadata and sends the
+frame to the firmware instead of the station's queue.
+
+An injected frame with that descriptor setup crashed the WCN7850 firmware
+in an earlier experiment. That frame went to an address that wasn't a
+station, so it isn't known if a frame to a station does the same.
+
+Send injected frames with the Protected bit over WMI, as before injected
+data was moved to the data path. Move the conditions to a function, since
+more are needed.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/hw.c | 25 +++++++++++++++++++------
+ 1 file changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/wifi7/hw.c b/wifi7/hw.c
+index 420bdc6..0ef3c5b 100644
+--- a/wifi7/hw.c
++++ b/wifi7/hw.c
+@@ -897,6 +897,23 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ 	},
+ };
+ 
++/* Injected data to a station of our AP can take the data path, which has the
++ * station's queue and rate control. It is sent raw and unencrypted there.
++ */
++static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
++					    struct ieee80211_sta *sta,
++					    struct ieee80211_hdr *hdr)
++{
++	if (!sta || ahvif->vdev_type != WMI_VDEV_TYPE_AP ||
++	    !ieee80211_is_data(hdr->frame_control))
++		return false;
++
++	/* ath12k_wifi7_dp_tx() takes a protected frame without a key for
++	 * software encrypted group traffic.
++	 */
++	return !ieee80211_has_protected(hdr->frame_control);
++}
++
+ /* Note: called under rcu_read_lock() */
+ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 				   struct ieee80211_tx_control *control,
+@@ -984,12 +1001,8 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 		is_mcast = is_multicast_ether_addr(eth->h_dest);
+ 
+ 		skb_cb->flags |= ATH12K_SKB_HW_80211_ENCAP;
+-	} else if ((info_flags & IEEE80211_TX_CTL_INJECTED) && sta &&
+-		   ahvif->vdev_type == WMI_VDEV_TYPE_AP &&
+-		   ieee80211_is_data(hdr->frame_control)) {
+-		/* Injected data to a station of this AP can take the data
+-		 * path, which has the station's queue and rate control.
+-		 */
++	} else if ((info_flags & IEEE80211_TX_CTL_INJECTED) &&
++		   ath12k_wifi7_mac_injected_on_dp(ahvif, sta, hdr)) {
+ 		skb_cb->flags |= ATH12K_SKB_INJECTED;
+ 	} else if (ieee80211_is_mgmt(hdr->frame_control) ||
+ 		   (info_flags & IEEE80211_TX_CTL_INJECTED)) {
+-- 
+2.56.1
+
