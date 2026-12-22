@@ -64,7 +64,6 @@ Monitor and injection
 Known issues
 ------------
 
-* downloads are very slow while a monitor is up
 * new clients can't join an AP while a monitor is up
 * connected clients of an AP can stall while a monitor is up
 * injected frames are not sent on Wi-Fi 7 multi-link connections
