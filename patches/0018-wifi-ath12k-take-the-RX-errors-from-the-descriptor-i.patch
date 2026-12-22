@@ -1,0 +1,136 @@
+From 1056520bd6b84f87746b9c8f483e56033cec9ac4 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 20:36:26 -0500
+Subject: [PATCH 18/19] wifi: ath12k: take the RX errors from the descriptor in
+ monitor RX
+
+The monitor path takes the FCS, decrypt and TKIP MIC errors of a frame
+from a bitmap that is filled from MSDU end TLVs in the status ring. On
+chips without rxdma1 the status ring isn't set up to carry that TLV, so
+the bitmap is always 0. The stock driver has the same fault, where the
+effect is that the monitor doesn't mark frames with a bad FCS.
+
+The checks made before a frame is given to our own interfaces use that
+bitmap too, so they never refuse one. A TKIP frame that decrypts well but
+has a wrong Michael MIC goes up as verified, and mac80211 accepts it. An
+unprotected frame with a bad FCS isn't held back either.
+
+Take the errors from the MSDU end fields in the RX descriptors, as the
+normal RX path does. Collect them over all MSDUs, because the FCS result
+is only valid in the last one. Give a frame with any error only to the
+monitor. One with a bad FCS now carries RX_FLAG_FAILED_FCS_CRC there.
+
+A TKIP frame with a wrong MIC isn't reported to mac80211, so it doesn't
+start countermeasures while a monitor runs.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 46 ++++++++++++++++++++++++----------------------
+ 1 file changed, 24 insertions(+), 22 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 4a12bab..8323f51 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2515,8 +2515,7 @@ static bool ath12k_wifi7_dp_mon_is_own(struct ath12k_pdev_dp *dp_pdev,
+ {
+ 	struct ath12k_wifi7_dp_mon_own_arg arg = {};
+ 
+-	if (dp_pdev->dp->hw_params->rxdma1_enable ||
+-	    (mon_mpdu->err_bitmap & HAL_RX_MPDU_ERR_FCS) ||
++	if (dp_pdev->dp->hw_params->rxdma1_enable || mon_mpdu->err_bitmap ||
+ 	    skb->len < sizeof(struct ieee80211_hdr_3addr))
+ 		return false;
+ 
+@@ -2556,7 +2555,10 @@ static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
+  * The MPDU start fields are valid in the first buffer of the MPDU, the
+  * MSDU end fields in the last buffer of each MSDU. The same fields of the
+  * other buffers hold whatever was in memory before. info->valid stays
+- * false if there is no valid MSDU end.
++ * false if an MSDU has no valid MSDU end.
++ *
++ * The error bits are collected from all MSDUs, as the FCS result is only
++ * known at the last one. The status ring doesn't carry them on these chips.
+  */
+ static void
+ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+@@ -2564,23 +2566,30 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+ 			     struct ath12k_wifi7_dp_mon_own_info *info)
+ {
+ 	struct ath12k_hal *hal = dp_pdev->dp->hal;
+-	struct hal_rx_desc_data rx_info = {};
++	struct hal_rx_desc_data rx_info = {}, msdu_info = {};
+ 	struct hal_rx_desc *rx_desc, *lrx_desc;
++	struct sk_buff *msdu, *last_buf;
+ 	struct ieee80211_hdr hdr = {};
+-	struct sk_buff *last_buf;
+ 
+ 	if (dp_pdev->dp->hw_params->rxdma1_enable || !mon_mpdu->head)
+ 		return;
+ 
+-	last_buf = ath12k_wifi7_dp_mon_msdu_last_buf(mon_mpdu->head);
+-	if (!last_buf)
+-		return;
+-
+ 	rx_desc = (struct hal_rx_desc *)mon_mpdu->head->data;
+-	lrx_desc = (struct hal_rx_desc *)last_buf->data;
+-	ath12k_dp_extract_rx_desc_data(hal, &rx_info, rx_desc, lrx_desc);
+-	if (!rx_info.msdu_done)
+-		return;
++
++	for (msdu = mon_mpdu->head; msdu; msdu = last_buf->next) {
++		last_buf = ath12k_wifi7_dp_mon_msdu_last_buf(msdu);
++		if (!last_buf)
++			return;
++
++		lrx_desc = (struct hal_rx_desc *)last_buf->data;
++		ath12k_dp_extract_rx_desc_data(hal, &msdu_info, rx_desc, lrx_desc);
++		if (!msdu_info.msdu_done)
++			return;
++
++		mon_mpdu->err_bitmap |= msdu_info.err_bitmap;
++		if (msdu == mon_mpdu->head)
++			rx_info = msdu_info;
++	}
+ 
+ 	info->valid = true;
+ 	info->enctype = rx_info.enctype;
+@@ -2604,16 +2613,11 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+  * to the interface. *rebuild is set if the header has to be put back.
+  */
+ static u32
+-ath12k_wifi7_dp_mon_own_crypto(struct dp_mon_mpdu *mon_mpdu,
+-			       const struct ath12k_wifi7_dp_mon_own_info *info,
++ath12k_wifi7_dp_mon_own_crypto(const struct ath12k_wifi7_dp_mon_own_info *info,
+ 			       bool *rebuild)
+ {
+ 	*rebuild = false;
+ 
+-	if (mon_mpdu->err_bitmap &
+-	    (HAL_RX_MPDU_ERR_DECRYPT | HAL_RX_MPDU_ERR_TKIP_MIC))
+-		return 0;
+-
+ 	switch (info->enctype) {
+ 	case HAL_ENCRYPT_TYPE_WEP_40:
+ 	case HAL_ENCRYPT_TYPE_WEP_104:
+@@ -2751,8 +2755,7 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	hdr = (struct ieee80211_hdr *)mon_skb->data;
+ 	if (own && (ieee80211_has_protected(hdr->frame_control) ||
+ 		    own_info.decrypted)) {
+-		crypt_flags = ath12k_wifi7_dp_mon_own_crypto(mon_mpdu, &own_info,
+-							     &rebuild);
++		crypt_flags = ath12k_wifi7_dp_mon_own_crypto(&own_info, &rebuild);
+ 		if (!crypt_flags)
+ 			own = false;
+ 		else if (rebuild)
+@@ -3189,7 +3192,6 @@ ath12k_wifi7_dp_rx_mon_dest_process(struct ath12k *ar, int mac_id,
+ 			struct dp_mon_mpdu tmp_mpdu = {
+ 				.head = head_msdu,
+ 				.tail = tail_msdu,
+-				.err_bitmap = pmon->err_bitmap,
+ 				.decap_format = pmon->decap_format,
+ 			};
+ 
+-- 
+2.56.1
+
