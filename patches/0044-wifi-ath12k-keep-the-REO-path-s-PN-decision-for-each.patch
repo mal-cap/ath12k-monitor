@@ -1,0 +1,136 @@
+From 72e952b204d952133cd81c1b0c3e134a57439914 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:06:24 -0500
+Subject: [PATCH 44/45] wifi: ath12k: keep the REO path's PN decision for each ring
+
+On chips without rxdma1, the REO path drops frames that the monitor path has
+already given. It decides at the first MSDU of an A-MSDU and keeps the
+decision in the peer for the later ones, whose descriptors have no PN.
+
+The REO spreads the frames of a peer over several rings, which have their
+own NAPI contexts. While one of them drops an A-MSDU, another can start a
+frame of the same peer and clear the decision. The later MSDUs of the first
+one are then delivered a second time. The other way around, MSDUs of a
+valid frame can be dropped.
+
+Keep the decision for each ring.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp_peer.h     |  5 +++--
+ hal.h         |  1 +
+ wifi7/dp_rx.c | 20 ++++++++++++--------
+ 3 files changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/dp_peer.h b/dp_peer.h
+index bb3528a..fdb310e 100644
+--- a/dp_peer.h
++++ b/dp_peer.h
+@@ -155,9 +155,10 @@ struct ath12k_dp_peer {
+ 	struct ath12k_dp_rx_tid rx_tid[IEEE80211_NUM_TIDS + 1];
+ 	/* the REO path's PN decision for the first MSDU of the current MPDU,
+ 	 * which the MPDU's other MSDUs follow: their descriptors' TID and PN
+-	 * aren't valid
++	 * aren't valid. The rings are handled at the same time, so there is one
++	 * for each, and the last is for the WBM release ring.
+ 	 */
+-	bool reo_pn_drop;
++	bool reo_pn_drop[DP_REO_DST_RING_MAX + 1];
+ 
+ 	/* enum ath12k_dp_peer_pn_state, only used on chips without rxdma1 */
+ 	u8 pn_state;
+diff --git a/hal.h b/hal.h
+index 3a874db..72165b1 100644
+--- a/hal.h
++++ b/hal.h
+@@ -753,6 +753,7 @@ struct hal_rx_desc_data {
+ 	u8 nss;
+ 	u8 sgi;
+ 	u8 tid;
++	u8 ring_id;
+ };
+ 
+ #define BUFFER_ADDR_INFO0_ADDR         GENMASK(31, 0)
+diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
+index 86d242d..55da13f 100644
+--- a/wifi7/dp_rx.c
++++ b/wifi7/dp_rx.c
+@@ -371,10 +371,13 @@ static void ath12k_wifi7_dp_rx_h_csum_offload(struct sk_buff *msdu,
+ static bool ath12k_wifi7_dp_rx_h_pn_reo(struct ath12k_pdev_dp *dp_pdev,
+ 					struct ath12k_dp_peer *peer,
+ 					struct sk_buff *msdu,
+-					enum hal_encrypt_type enctype, u8 tid)
++					enum hal_encrypt_type enctype,
++					const struct hal_rx_desc_data *rx_info)
+ {
+ 	struct ath12k_skb_rxcb *rxcb = ATH12K_SKB_RXCB(msdu);
++	bool *drop = &peer->reo_pn_drop[rx_info->ring_id];
+ 	struct ath12k_dp_rx_tid *rx_tid;
++	u8 tid = rx_info->tid;
+ 	s64 reo_pn;
+ 	u64 pn;
+ 
+@@ -382,15 +385,15 @@ static bool ath12k_wifi7_dp_rx_h_pn_reo(struct ath12k_pdev_dp *dp_pdev,
+ 		return false;
+ 
+ 	if (!rxcb->is_first_msdu)
+-		return READ_ONCE(peer->reo_pn_drop);
++		return READ_ONCE(*drop);
+ 
+ 	/* pairs with smp_store_release() in ath12k_dp_rx_peer_pn_start() */
+ 	if (smp_load_acquire(&peer->pn_state) != ATH12K_DP_PEER_PN_VALID) {
+-		WRITE_ONCE(peer->reo_pn_drop, true);
++		WRITE_ONCE(*drop, true);
+ 		return true;
+ 	}
+ 
+-	WRITE_ONCE(peer->reo_pn_drop, false);
++	WRITE_ONCE(*drop, false);
+ 	if (tid > IEEE80211_NUM_TIDS)
+ 		return false;
+ 
+@@ -403,13 +406,13 @@ static bool ath12k_wifi7_dp_rx_h_pn_reo(struct ath12k_pdev_dp *dp_pdev,
+ 		if (time_after(jiffies, peer->pn_rekey_end)) {
+ 			WRITE_ONCE(peer->pn_rekey, false);
+ 		} else if (pn > rx_tid->reo_pn_prev) {
+-			WRITE_ONCE(peer->reo_pn_drop, true);
++			WRITE_ONCE(*drop, true);
+ 			return true;
+ 		}
+ 	}
+ 
+ 	if (pn <= READ_ONCE(rx_tid->mon_pn)) {
+-		WRITE_ONCE(peer->reo_pn_drop, true);
++		WRITE_ONCE(*drop, true);
+ 		return true;
+ 	}
+ 
+@@ -475,8 +478,7 @@ static int ath12k_wifi7_dp_rx_h_mpdu(struct ath12k_pdev_dp *dp_pdev,
+ 		is_decrypted = rx_info->is_decrypted;
+ 
+ 	if (is_decrypted && !rxcb->is_mcbc && peer && rxcb->rx_desc &&
+-	    ath12k_wifi7_dp_rx_h_pn_reo(dp_pdev, peer, msdu, enctype,
+-					rx_info->tid))
++	    ath12k_wifi7_dp_rx_h_pn_reo(dp_pdev, peer, msdu, enctype, rx_info))
+ 		return -EINVAL;
+ 
+ 	/* Clear per-MPDU flags while leaving per-PPDU flags intact */
+@@ -710,6 +712,7 @@ ath12k_wifi7_dp_rx_process_received_packets(struct ath12k_dp *dp,
+ 
+ 	rx_info.addr2_present = false;
+ 	rx_info.rx_status = &rx_status;
++	rx_info.ring_id = ring_id;
+ 
+ 	rcu_read_lock();
+ 
+@@ -1951,6 +1954,7 @@ static void ath12k_wifi7_dp_rx_wbm_err(struct ath12k_pdev_dp *dp_pdev,
+ 
+ 	rx_info.addr2_present = false;
+ 	rx_info.rx_status = &rxs;
++	rx_info.ring_id = DP_REO_DST_RING_MAX;
+ 
+ 	ath12k_dp_extract_rx_desc_data(dp->hal, &rx_info, rx_desc, rx_desc);
+ 
+-- 
+2.56.1
+

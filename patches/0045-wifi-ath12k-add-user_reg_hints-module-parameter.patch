@@ -1,7 +1,7 @@
 From 5d6703aa3eb932e745c7ac7a3abc926ee6eea36d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 19 Dec 2026 15:58:14 -0500
-Subject: [PATCH 44/44] wifi: ath12k: add user_reg_hints module parameter
+Subject: [PATCH 45/45] wifi: ath12k: add user_reg_hints module parameter
 
 ath12k forwards a country set from user space to the firmware only when
 the kernel is built with CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS. Distro
