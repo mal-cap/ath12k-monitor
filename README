@@ -1,46 +1,71 @@
-ath12k with patches for running a monitor interface beside a station or
-AP interface, and injecting frames from it, on Qualcomm WCN7850
-(FastConnect 7800).
+ath12k (Linux v7.3.9) with monitor and injection patches for Qualcomm
+WCN7850 (FastConnect 7800).
 
-Kernels
--------
+Adds
+----
 
-7.3.x only. Based on ath12k from Linux v7.3.9.
+* monitor mode while connected to Wi-Fi or running an AP
+* packet injection while connected or running an AP
+* radiotap rates for injected frames
+* AP and injection on 5 GHz with the user_reg_hints option
+
+Fixes in stock ath12k
+---------------------
+
+* Wi-Fi stops or firmware crashes after using monitor mode
+* large frames corrupted in captures
+* frames at HT MCS 8 and above missing from captures
+* FCS left on management frames in captures
+* frames with a bad FCS not flagged in captures
+* country reset by suspend
+* possible hang after suspend with a monitor up
+* "iw station dump" takes seconds with a second interface up
+* possible kernel crash on a malformed frame in monitor mode
+* use after free when an interface is removed
+* memory leak in firmware stats
 
 Installing
 ----------
 
+Linux 7.3.x only.
+
 * sudo dkms add .
 * sudo dkms install ath12k-monitor/7.3.9.5
 * reboot, or: sudo modprobe -r ath12k_wifi7 ath12k && sudo modprobe ath12k_wifi7
+
+With Secure Boot the DKMS signing key must be enrolled.
 
 Removing
 --------
 
 * sudo dkms remove ath12k-monitor/7.3.9.5 --all
 
-Notes
+5 GHz
 -----
 
-* Secure Boot: the DKMS signing key must be enrolled.
-* Shared mode (a monitor up beside a connected station): the station's
-  downloads are very slow until the monitor is removed.
-* A monitor up beside an AP: new clients cannot join the AP, and
-  traffic to connected ones can stall until the monitor is removed.
-* The firmware can crash while a monitor runs. This is rare. The card
-  restarts by itself and the connection comes back.
-* Shared mode on a multi-link network (e.g. Wi-Fi 7 MLO): mac80211
-  drops injected frames and none are sent.
-* Injected frames are sent at the rate given in their radiotap header.
-  Frames without one go at the firmware's lowest rate: 1 Mbit/s on
-  2.4 GHz, 6 Mbit/s on 5 GHz. The bandwidth in the header is ignored.
-  VHT MCS 9 does not exist at 20 MHz and goes at the lowest rate.
-* Injected data frames addressed to a station of an open AP interface
-  go out on the data path instead. The firmware picks their rate and
-  ignores the radiotap one. On an encrypted AP they go out like other
-  injected frames.
-* 5 GHz AP mode and injection: a card left on the world regulatory
-  domain cannot use them. To make the card follow the system's
-  country, add "options ath12k user_reg_hints=1" to
-  /etc/modprobe.d/ath12k.conf and reload the module. The system's
-  country must be the one you are in. It is kept after suspend.
+No AP or injection on 5 GHz while the card is on the world regulatory
+domain (00). To use the system's country, set this in
+/etc/modprobe.d/ath12k.conf:
+
+    options ath12k user_reg_hints=1
+
+The system's country must be the one you are in.
+
+Monitor and injection
+---------------------
+
+* the monitor uses the channel of the connection or AP
+* the source address must be the one of the station or AP interface
+* without a radiotap rate, frames go at 1 Mbit/s on 2.4 GHz and 6 Mbit/s
+  on 5 GHz
+* radiotap bandwidth and VHT MCS 9 are ignored
+* the firmware picks the rate for data to clients of an open AP
+
+Known issues
+------------
+
+* downloads are very slow while a monitor is up
+* new clients can't join an AP while a monitor is up
+* connected clients of an AP can stall while a monitor is up
+* injected frames are not sent on Wi-Fi 7 multi-link connections
+* the firmware rarely crashes while a monitor is up and then recovers
