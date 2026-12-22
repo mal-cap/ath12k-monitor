@@ -1,0 +1,73 @@
+From 03d2b010bea752342b4285b8afe3ebeac5656a39 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 14:03:17 -0500
+Subject: [PATCH 40/41] wifi: ath12k: set the RX flags of each MSDU afresh in monitor
+ RX
+
+The monitor path delivers the MSDUs of an A-MSDU one by one with the same
+RX status. ath12k_dp_mon_rx_deliver_msdu() adds a radiotap HE header if
+RX_FLAG_RADIOTAP_HE isn't set, and then sets it. This is the case for HE MU
+frames. The flag is still set for the next MSDU, which then doesn't get the
+header. mac80211 expects it and removes the start of the frame instead.
+
+RX_FLAG_ONLY_MONITOR stays set for the later MSDUs in the same way.
+
+Start with the flags of the MPDU for each MSDU.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 20 ++++++++------------
+ 1 file changed, 8 insertions(+), 12 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 7dfd834..41ab7fa 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2839,7 +2839,7 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	struct ieee80211_rx_status *rxs = &dp_pdev->rx_status;
+ 	struct ath12k_wifi7_dp_mon_own_info own_info = {};
+ 	struct ieee80211_hdr *hdr;
+-	u32 crypt_flags = 0;
++	u32 crypt_flags = 0, flags = 0;
+ 	bool own, mgmt;
+ 
+ 	ath12k_wifi7_dp_mon_own_read(dp_pdev, mon_mpdu, &own_info);
+@@ -2856,10 +2856,9 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 		pskb_trim(mon_skb, mon_skb->len - FCS_LEN);
+ 
+ 	header = mon_skb;
+-	rxs->flag = 0;
+ 
+ 	if (mon_mpdu->err_bitmap & HAL_RX_MPDU_ERR_FCS)
+-		rxs->flag = RX_FLAG_FAILED_FCS_CRC;
++		flags = RX_FLAG_FAILED_FCS_CRC;
+ 
+ 	own = own_info.valid &&
+ 	      ath12k_wifi7_dp_mon_is_own(dp_pdev, mon_mpdu, mon_skb);
+@@ -2880,17 +2879,14 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 
+ 	do {
+ 		skb_next = mon_skb->next;
+-		if (!skb_next)
+-			rxs->flag &= ~RX_FLAG_AMSDU_MORE;
+-		else
+-			rxs->flag |= RX_FLAG_AMSDU_MORE;
+ 
+-		if (mon_skb == header) {
+-			header = NULL;
+-			rxs->flag &= ~RX_FLAG_ALLOW_SAME_PN;
+-		} else {
++		/* the radiotap flags describe what was added to one skb */
++		rxs->flag = flags;
++		if (skb_next)
++			rxs->flag |= RX_FLAG_AMSDU_MORE;
++		if (mon_skb != header)
+ 			rxs->flag |= RX_FLAG_ALLOW_SAME_PN;
+-		}
++
+ 		if (own && crypt_flags && !mgmt &&
+ 		    ath12k_wifi7_dp_mon_own_rebuild(mon_skb, &own_info))
+ 			own = false;
+-- 
+2.56.1
+
