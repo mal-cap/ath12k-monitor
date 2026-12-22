@@ -1,7 +1,7 @@
 From ec30fdb4618271f825b8182bde3f12908d04c28b Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 14:15:03 -0400
-Subject: [PATCH 3/39] wifi: ath12k: run the monitor vdev beside other
+Subject: [PATCH 3/40] wifi: ath12k: run the monitor vdev beside other
  interfaces
 
 cfg80211 only lets a monitor interface set a channel when no other

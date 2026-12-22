@@ -1,7 +1,7 @@
 From 91cb818a35aa96d31ed9f265f1bda8e5178389d7 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:37 -0500
-Subject: [PATCH 30/39] wifi: ath12k: send injected data for another
+Subject: [PATCH 30/40] wifi: ath12k: send injected data for another
  destination over WMI
 
 Injected data takes the data path when addr1 is a station of our AP. On an

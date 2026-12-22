@@ -1,7 +1,7 @@
 From 61e45645c30e0e1dca86deb3824af197c815affc Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:30:52 -0500
-Subject: [PATCH 36/39] wifi: ath12k: don't give monitor frames without a known
+Subject: [PATCH 36/40] wifi: ath12k: don't give monitor frames without a known
  key to our interfaces
 
 On chips without rxdma1, the monitor path hands the PN state over from the

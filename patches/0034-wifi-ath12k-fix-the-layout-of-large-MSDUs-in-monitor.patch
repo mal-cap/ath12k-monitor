@@ -1,7 +1,7 @@
 From 5c73af954ff6e284396920bdcb7193400808442b Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:29:18 -0500
-Subject: [PATCH 34/39] wifi: ath12k: fix the layout of large MSDUs in monitor
+Subject: [PATCH 34/40] wifi: ath12k: fix the layout of large MSDUs in monitor
  RX
 
 An MSDU that doesn't fit one RX buffer continues in the next ones. On

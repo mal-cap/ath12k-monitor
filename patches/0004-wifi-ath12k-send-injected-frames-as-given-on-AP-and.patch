@@ -1,7 +1,7 @@
 From bfeacaa9072c00d3f0e88b04b56787a775bf4acd Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 14:43:32 -0400
-Subject: [PATCH 4/39] wifi: ath12k: send injected frames as given on AP and
+Subject: [PATCH 4/40] wifi: ath12k: send injected frames as given on AP and
  station interfaces
 
 When a frame is injected on a monitor interface and its transmitter

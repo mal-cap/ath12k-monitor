@@ -1,7 +1,7 @@
 From a9cd848291b7634e21a70e5da2fdc639eb9708d5 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 19 Dec 2026 14:59:11 -0500
-Subject: [PATCH 9/39] wifi: ath12k: cap the management frames given to the
+Subject: [PATCH 9/40] wifi: ath12k: cap the management frames given to the
  firmware at once
 
 The host queues up to ATH12K_TX_MGMT_NUM_PENDING_MAX (512) management

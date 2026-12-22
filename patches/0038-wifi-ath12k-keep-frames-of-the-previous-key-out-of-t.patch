@@ -1,7 +1,7 @@
 From 7cd81e2c595477ad95f516572c4a2897e5f6e926 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:33:01 -0500
-Subject: [PATCH 38/39] wifi: ath12k: keep frames of the previous key out of
+Subject: [PATCH 38/40] wifi: ath12k: keep frames of the previous key out of
  the PN state
 
 On chips without rxdma1 the driver hands the PN state over between the REO

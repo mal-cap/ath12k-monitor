@@ -1,7 +1,7 @@
 From 52657dea7ec8f70a3baf4047ef0b57156c479172 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:31 -0500
-Subject: [PATCH 28/39] wifi: ath12k: send protected injected data over WMI
+Subject: [PATCH 28/40] wifi: ath12k: send protected injected data over WMI
 
 Injected data to a station of our AP is sent on the data path, raw and
 unencrypted. If the program encrypted the frame itself, the Protected bit

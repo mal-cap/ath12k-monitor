@@ -1,7 +1,7 @@
 From 1a90f8eb10dbad828eda2119ea9f8de9192c022f Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:31:08 -0500
-Subject: [PATCH 37/39] wifi: ath12k: update the REO's highest PN atomically
+Subject: [PATCH 37/40] wifi: ath12k: update the REO's highest PN atomically
 
 The REO spreads the frames of a peer over several rings by their flow
 hash, and each ring has its own NAPI context. Two of them can handle

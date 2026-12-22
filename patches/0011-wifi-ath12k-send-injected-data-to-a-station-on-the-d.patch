@@ -1,7 +1,7 @@
 From 5227603d739aec1a9bb90ddf9a14b275c2ef9063 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sun, 20 Dec 2026 15:29:09 -0500
-Subject: [PATCH 11/39] wifi: ath12k: send injected data to a station on the
+Subject: [PATCH 11/40] wifi: ath12k: send injected data to a station on the
  data path
 
 Injected frames all go to the firmware over WMI, one command each. The

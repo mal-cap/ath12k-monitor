@@ -1,7 +1,7 @@
 From 83bec4b8df05a4fec414ee66554480a6090d6696 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:25:36 -0500
-Subject: [PATCH 27/39] wifi: ath12k: don't reuse management buffer IDs at once
+Subject: [PATCH 27/40] wifi: ath12k: don't reuse management buffer IDs at once
 
 The ID that ties a management TX completion to its frame is always the
 lowest free one. Deleting a vdev frees the IDs of the frames the firmware

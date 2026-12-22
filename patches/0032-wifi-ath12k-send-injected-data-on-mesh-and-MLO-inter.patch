@@ -1,7 +1,7 @@
 From cbe5aaa4c33563f68702d6d615ee53d7791b9663 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:42 -0500
-Subject: [PATCH 32/39] wifi: ath12k: send injected data on mesh and MLO
+Subject: [PATCH 32/40] wifi: ath12k: send injected data on mesh and MLO
  interfaces over WMI
 
 A mesh interface uses an AP vdev too, so injected data to a mesh peer

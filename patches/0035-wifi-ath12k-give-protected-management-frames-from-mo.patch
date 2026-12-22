@@ -1,7 +1,7 @@
 From 8a30ec817a2f274b54a49718974975fa78ea3452 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:29:59 -0500
-Subject: [PATCH 35/39] wifi: ath12k: give protected management frames from
+Subject: [PATCH 35/40] wifi: ath12k: give protected management frames from
  monitor RX to our interfaces
 
 The hardware delivers management frames raw. The hand-back to our own

@@ -1,7 +1,7 @@
 From d8f4824b118694f00ce85d72107a242e15f60a1c Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:49 -0500
-Subject: [PATCH 33/39] wifi: ath12k: send injected data on an encrypted AP
+Subject: [PATCH 33/40] wifi: ath12k: send injected data on an encrypted AP
  over WMI
 
 On an AP with WPA or RSN the firmware holds the data of a station until its

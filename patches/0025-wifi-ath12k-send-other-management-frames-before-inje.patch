@@ -1,7 +1,7 @@
 From b1438df373c0599b0a237b5c5ffc8c1f6f335e5d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:08:18 -0500
-Subject: [PATCH 25/39] wifi: ath12k: send other management frames before
+Subject: [PATCH 25/40] wifi: ath12k: send other management frames before
  injected ones
 
 Injected frames share one queue per radio with the auth, assoc, deauth and

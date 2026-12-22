@@ -1,7 +1,7 @@
 From 4d4df172d7dc8bdb1461b3945fbe1756d65cfb18 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:35:12 -0500
-Subject: [PATCH 13/39] wifi: ath12k: free the firmware stats that are not
+Subject: [PATCH 13/40] wifi: ath12k: free the firmware stats that are not
  handed over
 
 ath12k_update_stats_event() hands over only the list that matches the

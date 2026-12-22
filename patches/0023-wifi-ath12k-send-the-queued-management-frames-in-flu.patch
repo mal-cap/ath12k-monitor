@@ -1,7 +1,7 @@
 From 0cdbb90c5be4137c9da548ef6300e0d0f8d43797 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:08:14 -0500
-Subject: [PATCH 23/39] wifi: ath12k: send the queued management frames in
+Subject: [PATCH 23/40] wifi: ath12k: send the queued management frames in
  flush
 
 The firmware is given at most 32 management frames at a time. A flush

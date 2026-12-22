@@ -1,7 +1,7 @@
 From 89df8db7643155c2ea6ae1f84b6e706de2bbf1b9 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:40 -0500
-Subject: [PATCH 31/39] wifi: ath12k: send injected null frames over WMI
+Subject: [PATCH 31/40] wifi: ath12k: send injected null frames over WMI
 
 Null frames have no payload. The normal data path hands them to the
 firmware instead of the station's queue. Injected null frames to a station

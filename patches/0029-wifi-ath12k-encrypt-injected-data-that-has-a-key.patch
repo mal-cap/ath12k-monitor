@@ -1,7 +1,7 @@
 From ce1690a68a20deb38a219184c746106a51bd5ed9 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:34 -0500
-Subject: [PATCH 29/39] wifi: ath12k: encrypt injected data that has a key
+Subject: [PATCH 29/40] wifi: ath12k: encrypt injected data that has a key
 
 A program can ask for encryption of an injected frame with a flag in
 radiotap. mac80211 then sets the Protected bit, gives the driver the key

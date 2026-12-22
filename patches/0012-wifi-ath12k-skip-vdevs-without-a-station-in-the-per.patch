@@ -1,7 +1,7 @@
 From b5a3a3198fb2f22aa529c5c63d63c8c3b804c9aa Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:34:32 -0500
-Subject: [PATCH 12/39] wifi: ath12k: skip vdevs without a station in the
+Subject: [PATCH 12/40] wifi: ath12k: skip vdevs without a station in the
  per-chain RSSI stats
 
 The firmware reports the per-chain RSSI of every active vdev in reply to

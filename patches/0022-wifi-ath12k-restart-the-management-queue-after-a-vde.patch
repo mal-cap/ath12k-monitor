@@ -1,7 +1,7 @@
 From 414252fe09ca30d4f0f372f5df2c4ff77f818980 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:07:23 -0500
-Subject: [PATCH 22/39] wifi: ath12k: restart the management queue after a vdev
+Subject: [PATCH 22/40] wifi: ath12k: restart the management queue after a vdev
  is deleted
 
 The firmware is given at most 32 management frames at a time. The

@@ -1,7 +1,7 @@
 From 7596b4af9b06280e8f843f18d95c5936bc94f654 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 19 Dec 2026 23:10:32 -0500
-Subject: [PATCH 10/39] wifi: ath12k: send injected frames at the rate given in
+Subject: [PATCH 10/40] wifi: ath12k: send injected frames at the rate given in
  radiotap
 
 Injected frames go to the firmware over WMI management tx, which sends

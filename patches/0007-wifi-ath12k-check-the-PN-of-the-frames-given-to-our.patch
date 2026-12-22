@@ -1,7 +1,7 @@
 From 2a4ab93c475f52b3ecc98924618eb8ae590e8d43 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 23:55:27 -0400
-Subject: [PATCH 7/39] wifi: ath12k: check the PN of the frames given to our
+Subject: [PATCH 7/40] wifi: ath12k: check the PN of the frames given to our
  own interfaces
 
 The monitor path gives the frames for our own interfaces to them too (on

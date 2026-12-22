@@ -1,7 +1,7 @@
 From 1ad0d53f5faa95e2c09c56d2e70d0010aaf40c9b Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:36:26 -0500
-Subject: [PATCH 18/39] wifi: ath12k: take the RX errors from the descriptor in
+Subject: [PATCH 18/40] wifi: ath12k: take the RX errors from the descriptor in
  monitor RX
 
 The monitor path takes the FCS, decrypt and TKIP MIC errors of a frame

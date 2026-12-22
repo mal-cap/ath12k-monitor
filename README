@@ -17,6 +17,7 @@ Fixes in stock ath12k
 * frames at HT MCS 8 and above missing from captures
 * FCS left on management frames in captures
 * frames with a bad FCS not flagged in captures
+* wrong channel on some frames in captures
 * country reset by suspend
 * possible hang after suspend with a monitor up
 * "iw station dump" takes seconds with a second interface up

@@ -1,7 +1,7 @@
 From 199d591dd1a6bd046c265c323c47e72c353900e0 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sun, 1 Nov 2026 00:15:29 -0400
-Subject: [PATCH 8/39] wifi: ath12k: hand the PN state over between the REO and
+Subject: [PATCH 8/40] wifi: ath12k: hand the PN state over between the REO and
  the monitor path
 
 On chips without a separate monitor ring, the frames for our own
