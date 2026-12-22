@@ -1,0 +1,415 @@
+From f5c58042a25c7eb5354f19166e6198a6264c8f02 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:23 -0500
+Subject: [PATCH 22/32] wifi: ath12k: hand the PN state over between the REO
+ and the monitor path
+
+On chips without a separate monitor ring, the frames for our own
+interfaces go through the REO while no monitor runs and through the
+monitor path, where mac80211 checks their PN, while one does. Each side's
+PN state then falls behind while the other delivers: at a monitor start,
+mac80211's counter is where the last monitor session left it, and after a
+monitor stop the REO's is where it was before. A frame received through
+the other side, replayed then, would be accepted until a newer frame on
+the same TID arrived.
+
+Keep the highest PN each side delivered per peer and TID, read from the RX
+descriptors. Before the monitor path gives a frame to mac80211, raise
+mac80211's counter to the highest PN the REO passed; on the REO path,
+drop a frame whose PN isn't above the highest one the monitor path gave.
+Group-addressed frames need neither: mac80211 checks their PN on both
+paths. A new pairwise key starts the state again. Give a frame only to the
+monitor if its peer or key isn't found, as the hand-over can't be done then.
+
+The later MSDUs of an A-MSDU have the PN of the first one, and mac80211 is
+told to accept that. It would also accept them from a replay of the last
+frame. Tell it only if the PN is above those seen before.
+
+Read the PN only from the first MSDU of an MPDU. Only that descriptor has
+a valid MPDU start; in the others that part of the buffer holds what it
+held before, which, taken as the REO's highest and copied into mac80211,
+would make every later frame on the TID a replay. The other MSDUs follow
+the decision made for the first, as their TID isn't valid either.
+
+The REO spreads the frames of a peer over several rings, which have their
+own NAPI contexts. Keep the decision for each ring, and raise the REO's
+highest PN with an atomic compare and exchange.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp_peer.h      |  6 ++++
+ dp_rx.c        | 78 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ dp_rx.h        | 26 +++++++++++++++++
+ hal.h          |  1 +
+ mac.c          |  2 ++
+ wifi7/dp_mon.c | 66 ++++++++++++++++++++++++++++++++++++++++--
+ wifi7/dp_rx.c  | 57 ++++++++++++++++++++++++++++++++++++
+ 7 files changed, 234 insertions(+), 2 deletions(-)
+
+diff --git a/dp_peer.h b/dp_peer.h
+index 3503840..25c4f2a 100644
+--- a/dp_peer.h
++++ b/dp_peer.h
+@@ -144,6 +144,12 @@ struct ath12k_dp_peer {
+ 	struct ath12k_dp_link_peer __rcu *link_peers[ATH12K_NUM_MAX_LINKS];
+ 	struct ath12k_reoq_buf reoq_bufs[IEEE80211_NUM_TIDS + 1];
+ 	struct ath12k_dp_rx_tid rx_tid[IEEE80211_NUM_TIDS + 1];
++	/* the REO path's PN decision for the first MSDU of the current MPDU,
++	 * which the MPDU's other MSDUs follow: their descriptors' TID and PN
++	 * aren't valid. The rings are handled at the same time, so there is one
++	 * for each, and the last is for the WBM release ring.
++	 */
++	bool reo_pn_drop[DP_REO_DST_RING_MAX + 1];
+ 
+ 	bool use_4addr;
+ };
+diff --git a/dp_rx.c b/dp_rx.c
+index 976cfdb..37fada6 100644
+--- a/dp_rx.c
++++ b/dp_rx.c
+@@ -1618,6 +1618,84 @@ u64 ath12k_dp_rx_h_get_pn(struct ath12k_dp *dp, struct sk_buff *skb)
+ }
+ EXPORT_SYMBOL(ath12k_dp_rx_h_get_pn);
+ 
++/* The PN of a frame protected with TKIP, CCMP or GCMP, from its RX
++ * descriptor; 0 for other ciphers.
++ */
++u64 ath12k_dp_rx_desc_get_pn(struct ath12k_hal *hal, struct hal_rx_desc *desc,
++			     enum hal_encrypt_type enctype)
++{
++	u8 hdr[IEEE80211_CCMP_HDR_LEN] = {};
++
++	switch (enctype) {
++	case HAL_ENCRYPT_TYPE_TKIP_NO_MIC:
++	case HAL_ENCRYPT_TYPE_TKIP_MIC:
++		ath12k_dp_rx_desc_get_crypto_header(hal, desc, hdr, enctype);
++		return ath12k_dp_rx_crypto_hdr_to_pn(hdr, true);
++	case HAL_ENCRYPT_TYPE_CCMP_128:
++	case HAL_ENCRYPT_TYPE_CCMP_256:
++	case HAL_ENCRYPT_TYPE_GCMP_128:
++	case HAL_ENCRYPT_TYPE_AES_GCMP_256:
++		ath12k_dp_rx_desc_get_crypto_header(hal, desc, hdr, enctype);
++		return ath12k_dp_rx_crypto_hdr_to_pn(hdr, false);
++	default:
++		return 0;
++	}
++}
++EXPORT_SYMBOL(ath12k_dp_rx_desc_get_pn);
++
++/* Raise mac80211's RX PN counter of a key for a TID to at least pn */
++void ath12k_dp_rx_key_raise_rx_pn(struct ieee80211_key_conf *key, int tid,
++				  u64 pn)
++{
++	struct ieee80211_key_seq seq;
++	u64 cur = 0;
++	u8 *p;
++	int i;
++
++	ieee80211_get_key_rx_seq(key, tid, &seq);
++
++	switch (key->cipher) {
++	case WLAN_CIPHER_SUITE_TKIP:
++		cur = (u64)seq.tkip.iv32 << 16 | seq.tkip.iv16;
++		if (cur >= pn)
++			return;
++		seq.tkip.iv32 = pn >> 16;
++		seq.tkip.iv16 = pn & 0xffff;
++		break;
++	case WLAN_CIPHER_SUITE_CCMP:
++	case WLAN_CIPHER_SUITE_CCMP_256:
++	case WLAN_CIPHER_SUITE_GCMP:
++	case WLAN_CIPHER_SUITE_GCMP_256:
++		/* same layout for CCMP and GCMP, most significant byte first */
++		p = seq.ccmp.pn;
++		for (i = 0; i < IEEE80211_CCMP_PN_LEN; i++)
++			cur = cur << 8 | p[i];
++		if (cur >= pn)
++			return;
++		for (i = IEEE80211_CCMP_PN_LEN - 1; i >= 0; i--, pn >>= 8)
++			p[i] = pn & 0xff;
++		break;
++	default:
++		return;
++	}
++
++	ieee80211_set_key_rx_seq(key, tid, &seq);
++}
++EXPORT_SYMBOL(ath12k_dp_rx_key_raise_rx_pn);
++
++void ath12k_dp_rx_peer_pn_reset(struct ath12k_dp_peer *peer)
++{
++	struct ath12k_dp_rx_tid *rx_tid;
++	int i;
++
++	for (i = 0; i <= IEEE80211_NUM_TIDS; i++) {
++		rx_tid = &peer->rx_tid[i];
++		atomic64_set(&rx_tid->reo_pn, 0);
++		WRITE_ONCE(rx_tid->mon_pn, 0);
++		rx_tid->mon_synced_pn = 0;
++	}
++}
++
+ void ath12k_dp_rx_free(struct ath12k_base *ab)
+ {
+ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
+diff --git a/dp_rx.h b/dp_rx.h
+index ce73cf8..71d3925 100644
+--- a/dp_rx.h
++++ b/dp_rx.h
+@@ -33,6 +33,15 @@ struct ath12k_dp_rx_tid {
+ 	/* Timer info related to fragments */
+ 	struct timer_list frag_timer;
+ 	struct ath12k_dp *dp;
++
++	/* PN state for frames given to mac80211 by the monitor path, which
++	 * bypasses the REO (chips without rxdma1): the highest PN the REO
++	 * passed, the highest given by the monitor path, and the REO's
++	 * highest last copied into mac80211.
++	 */
++	atomic64_t reo_pn;
++	u64 mon_pn;
++	u64 mon_synced_pn;
+ };
+ 
+ struct ath12k_dp_rx_tid_rxq {
+@@ -199,6 +208,23 @@ bool ath12k_dp_rx_check_nwifi_hdr_len_valid(struct ath12k_dp *dp,
+ 					    struct sk_buff *msdu,
+ 					    struct hal_rx_desc_data *rx_info);
+ u64 ath12k_dp_rx_h_get_pn(struct ath12k_dp *dp, struct sk_buff *skb);
++u64 ath12k_dp_rx_desc_get_pn(struct ath12k_hal *hal, struct hal_rx_desc *desc,
++			     enum hal_encrypt_type enctype);
++void ath12k_dp_rx_key_raise_rx_pn(struct ieee80211_key_conf *key, int tid,
++				  u64 pn);
++void ath12k_dp_rx_peer_pn_reset(struct ath12k_dp_peer *peer);
++
++/* The PN from a TKIP, CCMP or GCMP header */
++static inline u64 ath12k_dp_rx_crypto_hdr_to_pn(const u8 *hdr, bool tkip)
++{
++	u64 pn = (u64)hdr[4] << 16 | (u64)hdr[5] << 24 |
++		 (u64)hdr[6] << 32 | (u64)hdr[7] << 40;
++
++	if (tkip)
++		return pn | hdr[2] | hdr[0] << 8;
++
++	return pn | hdr[0] | hdr[1] << 8;
++}
+ void ath12k_dp_rx_h_sort_frags(struct ath12k_hal *hal,
+ 			       struct sk_buff_head *frag_list,
+ 			       struct sk_buff *cur_frag);
+diff --git a/hal.h b/hal.h
+index 3a874db..72165b1 100644
+--- a/hal.h
++++ b/hal.h
+@@ -753,6 +753,7 @@ struct hal_rx_desc_data {
+ 	u8 nss;
+ 	u8 sgi;
+ 	u8 tid;
++	u8 ring_id;
+ };
+ 
+ #define BUFFER_ADDR_INFO0_ADDR         GENMASK(31, 0)
+diff --git a/mac.c b/mac.c
+index 3f4ae69..ac42012 100644
+--- a/mac.c
++++ b/mac.c
+@@ -6155,6 +6155,8 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
+ 	if (peer && peer->dp_peer && cmd == SET_KEY) {
+ 		peer->dp_peer->keys[key->keyidx] = key;
+ 		if (key->flags & IEEE80211_KEY_FLAG_PAIRWISE) {
++			/* a new key starts its PNs again */
++			ath12k_dp_rx_peer_pn_reset(peer->dp_peer);
+ 			peer->dp_peer->ucast_keyidx = key->keyidx;
+ 			peer->dp_peer->sec_type =
+ 					ath12k_dp_tx_get_encrypt_type(key->cipher);
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index f6f6cda..2077897 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2585,6 +2585,7 @@ struct ath12k_wifi7_dp_mon_own_info {
+ 	bool decrypted;
+ 	bool mcbc;
+ 	bool qos;
++	bool new_pn;
+ };
+ 
+ static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
+@@ -2722,6 +2723,65 @@ ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *i
+ 	return RX_FLAG_DECRYPTED;
+ }
+ 
++/* Hand the PN state over from the REO (see ath12k_wifi7_dp_rx_h_pn_reo()):
++ * raise mac80211's counter to the highest PN the REO passed, so a frame
++ * received before the monitor started can't be replayed now, and note the
++ * highest PN given from here, which the REO path won't pass again once the
++ * monitor stops. Group frames need neither: mac80211 checks their PN on
++ * both paths. Return false if there is no peer or key to do it for, as the
++ * frame can't be given to the interface then.
++ *
++ * info->new_pn is set if the PN is above all PNs seen on both paths. Only
++ * then may the later MSDUs of an A-MSDU have the PN of the first one.
++ * Otherwise they would be accepted from a replayed A-MSDU.
++ */
++static bool
++ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
++			   struct ath12k_wifi7_dp_mon_own_info *info)
++{
++	struct ath12k_dp_rx_tid *rx_tid;
++	struct ieee80211_key_conf *key;
++	struct ath12k_dp_peer *peer;
++	bool tkip, ret = false;
++	u64 pn, reo_pn;
++
++	if (info->mcbc)
++		return true;
++	if (info->tid > IEEE80211_NUM_TIDS)
++		return false;
++
++	tkip = info->enctype == HAL_ENCRYPT_TYPE_TKIP_NO_MIC ||
++	       info->enctype == HAL_ENCRYPT_TYPE_TKIP_MIC;
++	pn = ath12k_dp_rx_crypto_hdr_to_pn(info->crypto_hdr, tkip);
++
++	rcu_read_lock();
++	peer = ath12k_dp_peer_find_by_peerid(dp_pdev, info->peer_id);
++	if (!peer)
++		goto unlock;
++
++	rx_tid = &peer->rx_tid[info->tid];
++	key = peer->keys[peer->ucast_keyidx];
++	if (!key)
++		goto unlock;
++
++	reo_pn = atomic64_read(&rx_tid->reo_pn);
++	if (reo_pn > rx_tid->mon_synced_pn) {
++		ath12k_dp_rx_key_raise_rx_pn(key, info->qos ? info->tid : 0,
++					     reo_pn);
++		rx_tid->mon_synced_pn = reo_pn;
++	}
++	if (pn > READ_ONCE(rx_tid->mon_pn)) {
++		WRITE_ONCE(rx_tid->mon_pn, pn);
++		info->new_pn = pn > reo_pn;
++	}
++	ret = true;
++
++unlock:
++	rcu_read_unlock();
++
++	return ret;
++}
++
+ static int
+ ath12k_wifi7_dp_mon_own_rebuild(struct sk_buff *msdu,
+ 				const struct ath12k_wifi7_dp_mon_own_info *info)
+@@ -2814,7 +2874,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 		else
+ 			crypt_flags = ath12k_wifi7_dp_mon_own_crypto(&own_info);
+ 
+-		if (!crypt_flags)
++		if (!crypt_flags ||
++		    (!mgmt && !ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info)))
+ 			own = false;
+ 	}
+ 
+@@ -2828,7 +2889,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 			rxs->flag |= RX_FLAG_AMSDU_MORE;
+ 		msdu_own = own;
+ 		if (mon_skb != header) {
+-			rxs->flag |= RX_FLAG_ALLOW_SAME_PN;
++			if (own_info.new_pn)
++				rxs->flag |= RX_FLAG_ALLOW_SAME_PN;
+ 			msdu_own = own &&
+ 				   ath12k_wifi7_dp_mon_is_own_next(dp_pdev,
+ 								   mon_mpdu,
+diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
+index b661cf5..acc29ec 100644
+--- a/wifi7/dp_rx.c
++++ b/wifi7/dp_rx.c
+@@ -354,6 +354,57 @@ static void ath12k_wifi7_dp_rx_h_csum_offload(struct sk_buff *msdu,
+ 			   CHECKSUM_NONE : CHECKSUM_UNNECESSARY;
+ }
+ 
++/* On chips without rxdma1 the monitor path gives frames for our own
++ * interfaces to mac80211 without the REO, so while a monitor runs the
++ * REO's PN state for them falls behind. Drop a frame from the REO whose PN
++ * isn't above the highest one the monitor path gave, and note the highest
++ * the REO passed, for the monitor path to give mac80211. Only the first
++ * MSDU of an MPDU carries a valid MPDU start, and so a PN: in the others'
++ * descriptors that part of the buffer holds whatever was there before, so
++ * they follow the decision made for the first.
++ */
++static bool ath12k_wifi7_dp_rx_h_pn_reo(struct ath12k_pdev_dp *dp_pdev,
++					struct ath12k_dp_peer *peer,
++					struct sk_buff *msdu,
++					enum hal_encrypt_type enctype,
++					const struct hal_rx_desc_data *rx_info)
++{
++	struct ath12k_skb_rxcb *rxcb = ATH12K_SKB_RXCB(msdu);
++	bool *drop = &peer->reo_pn_drop[rx_info->ring_id];
++	struct ath12k_dp_rx_tid *rx_tid;
++	u8 tid = rx_info->tid;
++	s64 reo_pn;
++	u64 pn;
++
++	if (dp_pdev->dp->hw_params->rxdma1_enable)
++		return false;
++
++	if (!rxcb->is_first_msdu)
++		return READ_ONCE(*drop);
++
++	WRITE_ONCE(*drop, false);
++	if (tid > IEEE80211_NUM_TIDS)
++		return false;
++
++	rx_tid = &peer->rx_tid[tid];
++	pn = ath12k_dp_rx_desc_get_pn(dp_pdev->dp->hal, rxcb->rx_desc, enctype);
++	if (!pn)
++		return false;
++
++	if (pn <= READ_ONCE(rx_tid->mon_pn)) {
++		WRITE_ONCE(*drop, true);
++		return true;
++	}
++
++	/* the REO spreads the frames of a TID over several rings */
++	reo_pn = atomic64_read(&rx_tid->reo_pn);
++	while (reo_pn < (s64)pn &&
++	       !atomic64_try_cmpxchg(&rx_tid->reo_pn, &reo_pn, pn))
++		;
++
++	return false;
++}
++
+ static int ath12k_wifi7_dp_rx_h_mpdu(struct ath12k_pdev_dp *dp_pdev,
+ 				     struct sk_buff *msdu,
+ 				     struct hal_rx_desc_data *rx_info)
+@@ -406,6 +457,10 @@ static int ath12k_wifi7_dp_rx_h_mpdu(struct ath12k_pdev_dp *dp_pdev,
+ 	if (enctype != HAL_ENCRYPT_TYPE_OPEN && !err_bitmap)
+ 		is_decrypted = rx_info->is_decrypted;
+ 
++	if (is_decrypted && !rxcb->is_mcbc && peer && rxcb->rx_desc &&
++	    ath12k_wifi7_dp_rx_h_pn_reo(dp_pdev, peer, msdu, enctype, rx_info))
++		return -EINVAL;
++
+ 	/* Clear per-MPDU flags while leaving per-PPDU flags intact */
+ 	rx_status->flag &= ~(RX_FLAG_FAILED_FCS_CRC |
+ 			     RX_FLAG_MMIC_ERROR |
+@@ -637,6 +692,7 @@ ath12k_wifi7_dp_rx_process_received_packets(struct ath12k_dp *dp,
+ 
+ 	rx_info.addr2_present = false;
+ 	rx_info.rx_status = &rx_status;
++	rx_info.ring_id = ring_id;
+ 
+ 	rcu_read_lock();
+ 
+@@ -1878,6 +1934,7 @@ static void ath12k_wifi7_dp_rx_wbm_err(struct ath12k_pdev_dp *dp_pdev,
+ 
+ 	rx_info.addr2_present = false;
+ 	rx_info.rx_status = &rxs;
++	rx_info.ring_id = DP_REO_DST_RING_MAX;
+ 
+ 	ath12k_dp_extract_rx_desc_data(dp->hal, &rx_info, rx_desc, rx_desc);
+ 
+-- 
+2.56.1
+

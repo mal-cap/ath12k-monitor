@@ -1,0 +1,93 @@
+From 0fc5dfd6f421cbb7fdcdfe5c035c5ce1a3f80d57 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:07:13 -0500
+Subject: [PATCH 09/32] wifi: ath12k: drop the queued management frames of a
+ removed interface
+
+Management frames wait in a queue on the host until a work item gives them
+to the firmware. Deleting a vdev frees the frames that the firmware holds,
+but nothing removes the frames of that interface from the host queue. The
+work reads the interface through a pointer in each frame. mac80211 frees
+the interface soon after ath12k_mac_op_remove_interface(), so a frame that
+is still queued then leads to a use after free.
+
+One run of the work empties the queue, so the window is short.
+
+Drop the queued frames of the interface when it is removed, after its
+links are gone, so that no new ones can follow. Do this on all radios and
+for all links, because a frame can be left from a link that was
+removed earlier. When only a link is removed the interface stays valid,
+and the work already drops the frames of a link that is gone.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 36 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/mac.c b/mac.c
+index 97b25bd..0301064 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9302,6 +9302,33 @@ static void ath12k_mgmt_over_wmi_tx_purge(struct ath12k *ar)
+ 		ath12k_mgmt_over_wmi_tx_drop(ar, skb);
+ }
+ 
++/* Drop the frames of @vif that haven't been given to the firmware yet */
++static void ath12k_mgmt_over_wmi_tx_drop_queued(struct ath12k *ar,
++						struct ieee80211_vif *vif)
++{
++	struct sk_buff_head *q = &ar->wmi_mgmt_tx_queue;
++	struct sk_buff_head drop;
++	struct sk_buff *skb, *tmp;
++	unsigned long flags;
++
++	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
++
++	__skb_queue_head_init(&drop);
++
++	spin_lock_irqsave(&q->lock, flags);
++	skb_queue_walk_safe(q, skb, tmp) {
++		if (ATH12K_SKB_CB(skb)->vif != vif)
++			continue;
++
++		__skb_unlink(skb, q);
++		__skb_queue_tail(&drop, skb);
++	}
++	spin_unlock_irqrestore(&q->lock, flags);
++
++	while ((skb = __skb_dequeue(&drop)) != NULL)
++		ath12k_mgmt_over_wmi_tx_drop(ar, skb);
++}
++
+ static int ath12k_mac_mgmt_action_frame_fill_elem_data(struct ath12k_link_vif *arvif,
+ 						       struct sk_buff *skb)
+ {
+@@ -11041,9 +11068,11 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+ 				    struct ieee80211_vif *vif)
+ {
+ 	struct ath12k_vif *ahvif = ath12k_vif_to_ahvif(vif);
++	struct ath12k_hw *ah = ath12k_hw_to_ah(hw);
+ 	struct ath12k_link_vif *arvif;
+ 	struct ath12k *ar;
+ 	u8 link_id;
++	int i;
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
+@@ -11084,6 +11113,13 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+ 		ath12k_mac_remove_link_interface(hw, arvif);
+ 		ath12k_mac_unassign_link_vif(arvif);
+ 	}
++
++	/* The links are gone, so no frame can be queued for this vif anymore,
++	 * and mac80211 frees it soon. Look on all radios, as a frame can be
++	 * left from a link removed earlier.
++	 */
++	for_each_ar(ah, ar, i)
++		ath12k_mgmt_over_wmi_tx_drop_queued(ar, vif);
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_remove_interface);
+ 
+-- 
+2.56.1
+

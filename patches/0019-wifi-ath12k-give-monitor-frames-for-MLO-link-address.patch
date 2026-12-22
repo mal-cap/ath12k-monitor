@@ -1,0 +1,132 @@
+From a5336cf53b63cce45383553587be226e6be6187e Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:22 -0500
+Subject: [PATCH 19/32] wifi: ath12k: give monitor frames for MLO link
+ addresses to our interfaces
+
+A station can't join an MLO network while a monitor runs. The monitor path
+gives a frame to a station interface when addr1 is the interface address.
+On the air an MLO station uses a separate address for each link, and the
+authentication replies are sent to that one. They only reach the monitor,
+and mac80211 gives up after three tries.
+
+A station that joined before the monitor started keeps working, because
+the hardware puts the interface address in addr1 of the data frames from a
+known peer. It gets no group frames though. Those are matched with
+bss_conf.bssid, which isn't used on an MLO interface.
+
+On an MLO interface, compare with the address and the BSSID of each active
+link as well. For an AP interface, look up the sender by its link address,
+since ieee80211_find_sta() only knows the MLD address of an MLO station.
+mac80211 finds the link from the link addresses and translates them, so
+the frame is passed on unchanged.
+
+Leave out the beacons of an MLO link. They still arrive over WMI while a
+monitor runs, and a second copy would fail the replay check of beacon
+protection.
+
+Other interfaces are matched as before.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 62 +++++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 56 insertions(+), 6 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 4307f70..2ce52e2 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2473,10 +2473,54 @@ ath12k_wifi7_dp_mon_tx_status_get_num_user(u16 tlv_tag,
+ }
+ 
+ struct ath12k_wifi7_dp_mon_own_arg {
++	struct ieee80211_hw *hw;
+ 	const struct ieee80211_hdr *hdr;
+ 	bool own;
+ };
+ 
++/* On the air, frames for an MLO interface carry the addresses of the link.
++ * The hardware puts the interface address in addr1 of data frames once it
++ * knows the peer, but leaves addr2 alone. mac80211 finds the link from the
++ * link addresses and translates them, so they are only compared here.
++ *
++ * Beacons also arrive over WMI while a monitor runs. They are left out, as
++ * the second copy would fail the replay check of beacon protection.
++ */
++static bool
++ath12k_wifi7_dp_mon_is_own_link(const struct ath12k_wifi7_dp_mon_own_arg *arg,
++				struct ieee80211_vif *vif)
++{
++	const struct ieee80211_hdr *hdr = arg->hdr;
++	struct ieee80211_bss_conf *link_conf;
++	unsigned int link_id;
++	const u8 *bssid;
++	bool group;
++
++	group = vif->cfg.assoc && is_multicast_ether_addr(hdr->addr1) &&
++		!ieee80211_is_beacon(hdr->frame_control);
++
++	for_each_vif_active_link(vif, link_conf, link_id) {
++		if (vif->type == NL80211_IFTYPE_AP) {
++			if ((ether_addr_equal(hdr->addr1, vif->addr) ||
++			     ether_addr_equal(hdr->addr1, link_conf->addr)) &&
++			    ieee80211_find_sta_by_link_addrs(arg->hw, hdr->addr2,
++							     link_conf->addr, NULL))
++				return true;
++			continue;
++		}
++
++		if (ether_addr_equal(hdr->addr1, link_conf->addr))
++			return true;
++
++		/* NULL for a moment when mac80211 adds a link */
++		bssid = READ_ONCE(link_conf->bssid);
++		if (group && bssid && ether_addr_equal(hdr->addr2, bssid))
++			return true;
++	}
++
++	return false;
++}
++
+ static void ath12k_wifi7_dp_mon_own_iter(void *data, u8 *mac,
+ 					 struct ieee80211_vif *vif)
+ {
+@@ -2486,14 +2530,19 @@ static void ath12k_wifi7_dp_mon_own_iter(void *data, u8 *mac,
+ 	switch (vif->type) {
+ 	case NL80211_IFTYPE_STATION:
+ 		/* unicast includes authentication and association */
+-		if (ether_addr_equal(hdr->addr1, vif->addr) ||
+-		    (vif->cfg.assoc && is_multicast_ether_addr(hdr->addr1) &&
+-		     ether_addr_equal(hdr->addr2, vif->bss_conf.bssid)))
++		if (ether_addr_equal(hdr->addr1, vif->addr))
++			arg->own = true;
++		else if (ieee80211_vif_is_mld(vif))
++			arg->own |= ath12k_wifi7_dp_mon_is_own_link(arg, vif);
++		else if (vif->cfg.assoc && is_multicast_ether_addr(hdr->addr1) &&
++			 ether_addr_equal(hdr->addr2, vif->bss_conf.bssid))
+ 			arg->own = true;
+ 		break;
+ 	case NL80211_IFTYPE_AP:
+-		if (ether_addr_equal(hdr->addr1, vif->addr) &&
+-		    ieee80211_find_sta(vif, hdr->addr2))
++		if (ieee80211_vif_is_mld(vif))
++			arg->own |= ath12k_wifi7_dp_mon_is_own_link(arg, vif);
++		else if (ether_addr_equal(hdr->addr1, vif->addr) &&
++			 ieee80211_find_sta(vif, hdr->addr2))
+ 			arg->own = true;
+ 		break;
+ 	default:
+@@ -2516,8 +2565,9 @@ static bool ath12k_wifi7_dp_mon_is_own(struct ath12k_pdev_dp *dp_pdev,
+ 	    skb->len < sizeof(struct ieee80211_hdr_3addr))
+ 		return false;
+ 
++	arg.hw = ath12k_pdev_dp_to_hw(dp_pdev);
+ 	arg.hdr = (const struct ieee80211_hdr *)skb->data;
+-	ieee80211_iterate_active_interfaces_atomic(ath12k_pdev_dp_to_hw(dp_pdev),
++	ieee80211_iterate_active_interfaces_atomic(arg.hw,
+ 						   IEEE80211_IFACE_ITER_NORMAL,
+ 						   ath12k_wifi7_dp_mon_own_iter,
+ 						   &arg);
+-- 
+2.56.1
+

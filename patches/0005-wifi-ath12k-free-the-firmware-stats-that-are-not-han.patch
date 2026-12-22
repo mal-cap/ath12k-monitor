@@ -1,0 +1,41 @@
+From 6ab574df665cb08d0d215dfaf31887c7879caae3 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 20:35:12 -0500
+Subject: [PATCH 05/32] wifi: ath12k: free the firmware stats that are not
+ handed over
+
+ath12k_update_stats_event() hands over only the list that matches the
+stats id and returns without freeing the others. An event that carries
+vdev stats and per-chain RSSI entries ends up with the RSSI id, and its
+vdev list is leaked. The same happens to a vdev or beacon list that
+ath12k_wmi_fw_stats_process() does not take. This is in the stock driver.
+
+Always free the lists. The ones handed over have been reinitialised and
+are empty.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wmi.c | 6 +-----
+ 1 file changed, 1 insertion(+), 5 deletions(-)
+
+diff --git a/wmi.c b/wmi.c
+index b7f9900..72ec96e 100644
+--- a/wmi.c
++++ b/wmi.c
+@@ -8733,12 +8733,8 @@ complete:
+ 	spin_unlock_bh(&ar->data_lock);
+ 	rcu_read_unlock();
+ 
+-	/* Since the stats's pdev, vdev and beacon list are spliced and reinitialised
+-	 * at this point, no need to free the individual list.
+-	 */
+-	return;
+-
+ free:
++	/* The lists handed over to ar->fw_stats are empty at this point */
+ 	ath12k_fw_stats_free(&stats);
+ }
+ 
+-- 
+2.56.1
+

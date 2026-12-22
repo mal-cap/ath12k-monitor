@@ -1,0 +1,98 @@
+From 7fde00470a0ed2c0d7f2e8b9e4ae06d92f6b07bc Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:22 -0500
+Subject: [PATCH 13/32] wifi: ath12k: take the RX errors from the descriptor in
+ monitor RX
+
+The monitor path takes the FCS, decrypt and TKIP MIC errors of a frame
+from a bitmap that is filled from MSDU end TLVs in the status ring. On
+chips without rxdma1 the status ring isn't set up to carry that TLV, so
+the bitmap is always 0 and the monitor doesn't mark frames with a bad FCS.
+
+Take the errors from the MSDU end fields in the RX descriptors, as the
+normal RX path does. Collect them over all MSDUs, because the FCS result
+is only valid in the last one. For an MSDU that spans several buffers, only
+the last one has valid MSDU end fields.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 49 ++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 48 insertions(+), 1 deletion(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index a5de330..e0d5622 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2472,6 +2472,52 @@ ath12k_wifi7_dp_mon_tx_status_get_num_user(u16 tlv_tag,
+ 	return tlv_status;
+ }
+ 
++static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
++{
++	while (skb && ATH12K_SKB_RXCB(skb)->is_continuation)
++		skb = skb->next;
++
++	return skb;
++}
++
++/* Read the errors before the MSDUs are merged: the merge moves the data
++ * pointers past the descriptors.
++ *
++ * The MPDU start fields are valid in the first buffer of the MPDU, the
++ * MSDU end fields in the last buffer of each MSDU. The same fields of the
++ * other buffers hold whatever was in memory before.
++ *
++ * The error bits are collected from all MSDUs, as the FCS result is only
++ * known at the last one. The status ring doesn't carry them on these chips.
++ */
++static void
++ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
++			     struct dp_mon_mpdu *mon_mpdu)
++{
++	struct ath12k_hal *hal = dp_pdev->dp->hal;
++	struct hal_rx_desc_data msdu_info = {};
++	struct hal_rx_desc *rx_desc, *lrx_desc;
++	struct sk_buff *msdu, *last_buf;
++
++	if (dp_pdev->dp->hw_params->rxdma1_enable || !mon_mpdu->head)
++		return;
++
++	rx_desc = (struct hal_rx_desc *)mon_mpdu->head->data;
++
++	for (msdu = mon_mpdu->head; msdu; msdu = last_buf->next) {
++		last_buf = ath12k_wifi7_dp_mon_msdu_last_buf(msdu);
++		if (!last_buf)
++			return;
++
++		lrx_desc = (struct hal_rx_desc *)last_buf->data;
++		ath12k_dp_extract_rx_desc_data(hal, &msdu_info, rx_desc, lrx_desc);
++		if (!msdu_info.msdu_done)
++			return;
++
++		mon_mpdu->err_bitmap |= msdu_info.err_bitmap;
++	}
++}
++
+ static int
+ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 			       struct dp_mon_mpdu *mon_mpdu,
+@@ -2481,6 +2527,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	struct sk_buff *mon_skb, *skb_next, *header;
+ 	struct ieee80211_rx_status *rxs = &dp_pdev->rx_status;
+ 
++	ath12k_wifi7_dp_mon_own_read(dp_pdev, mon_mpdu);
++
+ 	mon_skb = ath12k_dp_mon_rx_merg_msdus(dp_pdev, mon_mpdu, ppduinfo, rxs);
+ 	if (!mon_skb)
+ 		goto mon_deliver_fail;
+@@ -2915,7 +2963,6 @@ ath12k_wifi7_dp_rx_mon_dest_process(struct ath12k *ar, int mac_id,
+ 			struct dp_mon_mpdu tmp_mpdu = {
+ 				.head = head_msdu,
+ 				.tail = tail_msdu,
+-				.err_bitmap = pmon->err_bitmap,
+ 				.decap_format = pmon->decap_format,
+ 			};
+ 
+-- 
+2.56.1
+

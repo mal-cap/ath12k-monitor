@@ -1,8 +1,8 @@
-From 5572a35c2d4350cb4c0c7631f2a0fbf216e517b3 Mon Sep 17 00:00:00 2001
+From ff85b968141512c4997ba62d2f188ca56cabaa48 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 19:08:27 -0400
-Subject: [PATCH 1/40] wifi: ath12k: restore the RX buffer ring filter when the
- monitor stops
+Subject: [PATCH 01/32] wifi: ath12k: restore the RX buffer ring filter when
+ the monitor stops
 
 On chips without a separate monitor ring (rxdma1_enable false, e.g.
 WCN7850), starting the monitor reprograms rx_mac_buf_ring, the ring that

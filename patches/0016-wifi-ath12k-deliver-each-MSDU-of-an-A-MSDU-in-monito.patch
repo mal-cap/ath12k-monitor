@@ -1,0 +1,100 @@
+From c7bd48bfc80c25345336c045661e82301b81014f Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:22 -0500
+Subject: [PATCH 16/32] wifi: ath12k: deliver each MSDU of an A-MSDU in monitor
+ RX
+
+On chips without rxdma1, the monitor gets an A-MSDU as one frame. The merge
+goes by the decap format from the status ring, which reads raw on these
+chips. It then appends all buffers of the frame to the first MSDU,
+including the header the hardware has put in front of each later MSDU.
+
+Take the format from the RX descriptor. For native wifi, join only the
+buffers of one MSDU and keep the MSDUs apart. The delivery already handles
+a list of MSDUs. The monitor now gets one frame for each MSDU, as on chips
+with rxdma1.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp_mon.c       | 34 +++++++++++++++++++++++++++++++++-
+ wifi7/dp_mon.c |  5 +++++
+ 2 files changed, 38 insertions(+), 1 deletion(-)
+
+diff --git a/dp_mon.c b/dp_mon.c
+index be5f9a6..7deba3d 100644
+--- a/dp_mon.c
++++ b/dp_mon.c
+@@ -224,6 +224,35 @@ static bool ath12k_dp_mon_rx_msdus_set_payload(struct ath12k_base *ab,
+ 	return !ATH12K_SKB_RXCB(msdu)->is_continuation;
+ }
+ 
++/* Join the buffers of each MSDU and leave the MSDUs linked by skb->next */
++static void ath12k_dp_mon_rx_join_msdu_bufs(struct ath12k_base *ab,
++					    struct sk_buff *msdu)
++{
++	struct sk_buff *head, *last, *buf;
++
++	while (msdu) {
++		head = msdu;
++		last = msdu;
++		ath12k_dp_mon_rx_msdus_set_payload(ab, head, true);
++
++		while (ATH12K_SKB_RXCB(last)->is_continuation && last->next) {
++			buf = last->next;
++			ath12k_dp_mon_rx_msdus_set_payload(ab, buf, false);
++			head->data_len += buf->len;
++			head->truesize += buf->truesize;
++			last = buf;
++		}
++
++		msdu = last->next;
++		last->next = NULL;
++		if (last != head) {
++			skb_shinfo(head)->frag_list = head->next;
++			head->len += head->data_len;
++		}
++		head->next = msdu;
++	}
++}
++
+ struct sk_buff *
+ ath12k_dp_mon_rx_merg_msdus(struct ath12k_pdev_dp *dp_pdev,
+ 			    struct dp_mon_mpdu *mon_mpdu,
+@@ -275,7 +304,10 @@ ath12k_dp_mon_rx_merg_msdus(struct ath12k_pdev_dp *dp_pdev,
+ 
+ 	ath12k_dp_mon_fill_rx_rate(dp_pdev, ppdu_info, rxs);
+ 
+-	if (decap_format == DP_RX_DECAP_TYPE_RAW) {
++	if (!ab->hw_params->rxdma1_enable &&
++	    decap_format == DP_RX_DECAP_TYPE_NATIVE_WIFI) {
++		ath12k_dp_mon_rx_join_msdu_bufs(ab, head_msdu);
++	} else if (decap_format == DP_RX_DECAP_TYPE_RAW) {
+ 		first_buf = ath12k_dp_mon_rx_msdus_set_payload(ab, head_msdu,
+ 							       first_buf);
+ 
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index b29b7bb..900c357 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2529,6 +2529,10 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+ 
+ 	info->valid = true;
+ 	info->decap_type = rx_info.decap_type;
++	/* the status ring doesn't carry it on these chips */
++	mon_mpdu->decap_format =
++		info->decap_type == DP_RX_DECAP_TYPE_NATIVE_WIFI ?
++		DP_RX_DECAP_TYPE_NATIVE_WIFI : DP_RX_DECAP_TYPE_RAW;
+ }
+ 
+ static int
+@@ -2562,6 +2566,7 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 
+ 	do {
+ 		skb_next = mon_skb->next;
++		skb_mark_not_on_list(mon_skb);
+ 
+ 		/* the radiotap flags describe what was added to one skb */
+ 		rxs->flag = flags;
+-- 
+2.56.1
+

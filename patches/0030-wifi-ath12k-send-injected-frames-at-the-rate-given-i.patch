@@ -1,0 +1,288 @@
+From f05b57c4cc100f198a189e6401b399c8b1849bc2 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:23 -0500
+Subject: [PATCH 30/32] wifi: ath12k: send injected frames at the rate given in
+ radiotap
+
+Injected frames go to the firmware over WMI management tx, which sends
+them at the lowest basic rate: 1 Mbit/s on 2.4 GHz and 6 Mbit/s on 5 GHz.
+mac80211 puts the rate an injecting program gives in the radiotap header
+in info->control.rates[0] and sets IEEE80211_TX_CTRL_RATE_INJECT, but
+ath12k doesn't look at it.
+
+Pass that rate to the firmware in the tx params TLV of the management tx
+command, as an MCS mask, an NSS mask and a preamble type. Read it in .tx
+before ath12k_skb_cb, which shares its space with info->control.rates, is
+cleared. Leave the bandwidth out: with one set, WCN7850 firmware asserts
+(cmnos_thread_patch.c:1174, Asserted in:0x1376c10:0x137ee50, line#359) on
+the first frame that goes unacknowledged. VHT MCS 9 doesn't exist on
+20 MHz for one or two spatial streams, so keep the default rate for it.
+
+Injected 1400-byte frames to an AP went from 333 to 796 a second on 5 GHz
+at HT MCS 7, and from 62 to 415 a second on 2.4 GHz at 12 Mbit/s.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ core.h     |  8 ++++++++
+ mac.c      | 58 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ mac.h      |  2 ++
+ wifi7/hw.c |  5 +++++
+ wmi.c      | 55 ++++++++++++++++++++++++++++++++++-----------------
+ wmi.h      | 15 ++++++++++++++
+ 6 files changed, 125 insertions(+), 18 deletions(-)
+
+diff --git a/core.h b/core.h
+index 65933bd..2dd37af 100644
+--- a/core.h
++++ b/core.h
+@@ -136,8 +136,16 @@ struct ath12k_skb_cb {
+ 	u32 cipher;
+ 	u8 flags;
+ 	u8 link_id;
++	/* Rate asked for by an injected frame: ATH12K_TX_RATE_* and the
++	 * WMI_TX_PARAMS_PREAMBLE_* it is in; preamble 0 for none.
++	 */
++	u8 tx_rate;
++	u8 tx_preamble;
+ };
+ 
++#define ATH12K_TX_RATE_MCS	GENMASK(3, 0)
++#define ATH12K_TX_RATE_NSS	GENMASK(5, 4)
++
+ struct ath12k_skb_rxcb {
+ 	dma_addr_t paddr;
+ 	bool is_first_msdu;
+diff --git a/mac.c b/mac.c
+index c917de4..adb4113 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9653,6 +9653,64 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+ 	}
+ }
+ 
++/* The rate an injected frame asks for in its radiotap header, as the WMI
++ * tx params give it. The preamble type goes in @preamble: 0 for none.
++ */
++u8 ath12k_mac_injected_rate(struct ieee80211_hw *hw,
++			    struct ieee80211_tx_info *info, u8 *preamble)
++{
++	/* The legacy rates in the order of the WMI MCS mask, in 100 kbit/s */
++	static const u16 legacy[] = { 10, 20, 55, 110, 60, 90, 120, 180,
++				      240, 360, 480, 540 };
++	struct ieee80211_tx_rate *rate = &info->control.rates[0];
++	struct ieee80211_supported_band *sband;
++	int i;
++
++	*preamble = 0;
++
++	if (!(info->flags & IEEE80211_TX_CTL_INJECTED) ||
++	    !(info->control.flags & IEEE80211_TX_CTRL_RATE_INJECT) ||
++	    rate->idx < 0)
++		return 0;
++
++	if (rate->flags & IEEE80211_TX_RC_MCS) {
++		*preamble = WMI_TX_PARAMS_PREAMBLE_HT;
++		return u8_encode_bits(rate->idx % 8, ATH12K_TX_RATE_MCS) |
++		       u8_encode_bits(rate->idx / 8, ATH12K_TX_RATE_NSS);
++	}
++
++	if (rate->flags & IEEE80211_TX_RC_VHT_MCS) {
++		/* The frame goes out on 20 MHz, where VHT MCS 9 exists only
++		 * for three spatial streams.
++		 */
++		if (ieee80211_rate_get_vht_mcs(rate) == 9 &&
++		    ieee80211_rate_get_vht_nss(rate) != 3)
++			return 0;
++
++		*preamble = WMI_TX_PARAMS_PREAMBLE_VHT;
++		return u8_encode_bits(ieee80211_rate_get_vht_mcs(rate),
++				      ATH12K_TX_RATE_MCS) |
++		       u8_encode_bits(ieee80211_rate_get_vht_nss(rate) - 1,
++				      ATH12K_TX_RATE_NSS);
++	}
++
++	sband = hw->wiphy->bands[info->band];
++	if (!sband || rate->idx >= sband->n_bitrates)
++		return 0;
++
++	for (i = 0; i < ARRAY_SIZE(legacy); i++) {
++		if (legacy[i] != sband->bitrates[rate->idx].bitrate)
++			continue;
++
++		*preamble = i < 4 ? WMI_TX_PARAMS_PREAMBLE_CCK :
++				    WMI_TX_PARAMS_PREAMBLE_OFDM;
++		return i;
++	}
++
++	return 0;
++}
++EXPORT_SYMBOL(ath12k_mac_injected_rate);
++
+ /* Injected frames go to the end of the queue, all others before the first
+  * injected one.
+  */
+diff --git a/mac.h b/mac.h
+index ae44ebf..466203a 100644
+--- a/mac.h
++++ b/mac.h
+@@ -333,6 +333,8 @@ int ath12k_mac_op_get_txpower(struct ieee80211_hw *hw,
+ 			      struct ieee80211_vif *vif,
+ 			      unsigned int link_id,
+ 			      int *dbm);
++u8 ath12k_mac_injected_rate(struct ieee80211_hw *hw,
++			    struct ieee80211_tx_info *info, u8 *preamble);
+ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
+ 		       bool is_prb_rsp);
+ void ath12k_mac_add_p2p_noa_ie(struct ath12k *ar,
+diff --git a/wifi7/hw.c b/wifi7/hw.c
+index 6f11c35..5269155 100644
+--- a/wifi7/hw.c
++++ b/wifi7/hw.c
+@@ -940,6 +940,7 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 	u16 mcbc_gsn;
+ 	u8 cb_flags;
+ 	u8 link_id;
++	u8 tx_rate, tx_preamble;
+ 	int ret;
+ 	struct ath12k_dp *tmp_dp;
+ 
+@@ -949,8 +950,12 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 	}
+ 
+ 	link_id = u32_get_bits(info->control.flags, IEEE80211_TX_CTRL_MLO_LINK);
++	/* skb_cb shares its space with info->control.rates */
++	tx_rate = ath12k_mac_injected_rate(hw, info, &tx_preamble);
+ 	memset(skb_cb, 0, sizeof(*skb_cb));
+ 	skb_cb->vif = vif;
++	skb_cb->tx_rate = tx_rate;
++	skb_cb->tx_preamble = tx_preamble;
+ 
+ 	if (key) {
+ 		skb_cb->cipher = key->cipher;
+diff --git a/wmi.c b/wmi.c
+index b8cc593..a0ae765 100644
+--- a/wmi.c
++++ b/wmi.c
+@@ -789,9 +789,10 @@ int ath12k_wmi_mgmt_send(struct ath12k_link_vif *arvif, u32 buf_id,
+ 	int cmd_len = sizeof(struct ath12k_wmi_mgmt_send_tx_params);
+ 	struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)hdr;
+ 	struct ath12k_wmi_mlo_mgmt_send_params *ml_params;
++	struct ath12k_skb_cb *skb_cb = ATH12K_SKB_CB(frame);
++	struct ath12k_wmi_mgmt_send_tx_params *tx_params;
+ 	struct ath12k_base *ab = ar->ab;
+ 	struct wmi_tlv *frame_tlv, *tlv;
+-	struct ath12k_skb_cb *skb_cb;
+ 	u32 buf_len, buf_len_aligned;
+ 	u32 vdev_id = arvif->vdev_id;
+ 	bool link_agnostic = false;
+@@ -805,19 +806,20 @@ int ath12k_wmi_mgmt_send(struct ath12k_link_vif *arvif, u32 buf_id,
+ 
+ 	len = sizeof(*cmd) + sizeof(*frame_tlv) + buf_len_aligned;
+ 
+-	if (ieee80211_vif_is_mld(vif)) {
+-		skb_cb = ATH12K_SKB_CB(frame);
+-		if ((skb_cb->flags & ATH12K_SKB_MLO_STA) &&
+-		    ab->hw_params->hw_ops->is_frame_link_agnostic &&
+-		    ab->hw_params->hw_ops->is_frame_link_agnostic(arvif, mgmt)) {
+-			len += cmd_len + TLV_HDR_SIZE + sizeof(*ml_params);
+-			ath12k_generic_dbg(ATH12K_DBG_MGMT,
+-					   "Sending Mgmt Frame fc 0x%0x as link agnostic",
+-					   mgmt->frame_control);
+-			link_agnostic = true;
+-		}
++	if (ieee80211_vif_is_mld(vif) &&
++	    (skb_cb->flags & ATH12K_SKB_MLO_STA) &&
++	    ab->hw_params->hw_ops->is_frame_link_agnostic &&
++	    ab->hw_params->hw_ops->is_frame_link_agnostic(arvif, mgmt)) {
++		len += TLV_HDR_SIZE + sizeof(*ml_params);
++		ath12k_generic_dbg(ATH12K_DBG_MGMT,
++				   "Sending Mgmt Frame fc 0x%0x as link agnostic",
++				   mgmt->frame_control);
++		link_agnostic = true;
+ 	}
+ 
++	if (link_agnostic || skb_cb->tx_preamble)
++		len += cmd_len;
++
+ 	skb = ath12k_wmi_alloc_skb(wmi->wmi_ab, len);
+ 	if (!skb)
+ 		return -ENOMEM;
+@@ -832,24 +834,41 @@ int ath12k_wmi_mgmt_send(struct ath12k_link_vif *arvif, u32 buf_id,
+ 	cmd->paddr_hi = cpu_to_le32(upper_32_bits(ATH12K_SKB_CB(frame)->paddr));
+ 	cmd->frame_len = cpu_to_le32(frame->len);
+ 	cmd->buf_len = cpu_to_le32(buf_len);
+-	cmd->tx_params_valid = 0;
++	cmd->tx_params_valid = cpu_to_le32(!!skb_cb->tx_preamble);
+ 
+ 	frame_tlv = (struct wmi_tlv *)(skb->data + sizeof(*cmd));
+ 	frame_tlv->header = ath12k_wmi_tlv_hdr(WMI_TAG_ARRAY_BYTE, buf_len_aligned);
+ 
+ 	memcpy(frame_tlv->value, frame->data, buf_len);
+ 
+-	if (!link_agnostic)
++	if (!link_agnostic && !skb_cb->tx_preamble)
+ 		goto send;
+ 
+ 	ptr = skb->data + sizeof(*cmd) + sizeof(*frame_tlv) + buf_len_aligned;
+ 
+-	tlv = ptr;
+-
+-	/* Tx params not used currently */
+-	tlv->header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_TX_SEND_PARAMS, cmd_len);
++	tx_params = ptr;
++	tx_params->tlv_header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_TX_SEND_PARAMS,
++						       cmd_len);
++	/* No bandwidth: with one, the firmware asserts on the first frame
++	 * that goes unacknowledged.
++	 */
++	if (skb_cb->tx_preamble) {
++		tx_params->tx_param_dword0 =
++			le32_encode_bits(BIT(u8_get_bits(skb_cb->tx_rate,
++							 ATH12K_TX_RATE_MCS)),
++					 WMI_TX_PARAMS_DWORD0_MCS_MASK) |
++			le32_encode_bits(BIT(u8_get_bits(skb_cb->tx_rate,
++							 ATH12K_TX_RATE_NSS)),
++					 WMI_TX_PARAMS_DWORD0_NSS_MASK);
++		tx_params->tx_param_dword1 =
++			le32_encode_bits(skb_cb->tx_preamble,
++					 WMI_TX_PARAMS_DWORD1_PREAMBLE_TYPE);
++	}
+ 	ptr += cmd_len;
+ 
++	if (!link_agnostic)
++		goto send;
++
+ 	tlv = ptr;
+ 	tlv->header = ath12k_wmi_tlv_hdr(WMI_TAG_ARRAY_STRUCT, sizeof(*ml_params));
+ 	ptr += TLV_HDR_SIZE;
+diff --git a/wmi.h b/wmi.h
+index b508aa7..46c1032 100644
+--- a/wmi.h
++++ b/wmi.h
+@@ -4110,6 +4110,21 @@ struct ath12k_wmi_mlo_mgmt_send_params {
+ 	__le32 hw_link_id;
+ } __packed;
+ 
++#define WMI_TX_PARAMS_DWORD0_POWER		GENMASK(7, 0)
++#define WMI_TX_PARAMS_DWORD0_MCS_MASK		GENMASK(19, 8)
++#define WMI_TX_PARAMS_DWORD0_NSS_MASK		GENMASK(27, 20)
++#define WMI_TX_PARAMS_DWORD0_RETRY_LIMIT	GENMASK(31, 28)
++
++#define WMI_TX_PARAMS_DWORD1_CHAIN_MASK		GENMASK(7, 0)
++#define WMI_TX_PARAMS_DWORD1_BW_MASK		GENMASK(14, 8)
++#define WMI_TX_PARAMS_DWORD1_PREAMBLE_TYPE	GENMASK(19, 15)
++#define WMI_TX_PARAMS_DWORD1_FRAME_TYPE		BIT(20)
++
++#define WMI_TX_PARAMS_PREAMBLE_OFDM		BIT(0)
++#define WMI_TX_PARAMS_PREAMBLE_CCK		BIT(1)
++#define WMI_TX_PARAMS_PREAMBLE_HT		BIT(2)
++#define WMI_TX_PARAMS_PREAMBLE_VHT		BIT(3)
++
+ struct ath12k_wmi_mgmt_send_tx_params {
+ 	__le32 tlv_header;
+ 	__le32 tx_param_dword0;
+-- 
+2.56.1
+

@@ -1,0 +1,191 @@
+From fbd696d53f4e847f30a96b1fed8e6219c5db3a00 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 15:49:22 -0500
+Subject: [PATCH 20/32] wifi: ath12k: reset the REO's sequence numbers when the
+ monitor stops
+
+On chips without rxdma1, the monitor takes the frames for our own
+interfaces off the normal RX path. The REO doesn't see them, so the
+sequence number it expects next stays where it was when the monitor
+started. Sequence numbers wrap at 4096. If the peer has sent more than 2048
+frames on a TID by the time the monitor stops, the next one can look old to
+the REO, which drops such frames until the numbers have caught up.
+
+Mark the sequence numbers of all RX queues as not valid before the ring
+filter is restored. The REO then takes them from the next frame, as it does
+after a key is installed. The PN check stays on, so this doesn't let old
+encrypted frames through.
+
+On WCN7850 with a block-ack agreement, nothing was received after 6 of 10
+monitor sessions with heavy downloads, until another session or a new
+connection. With this change all 10 sessions passed.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp.h          |  8 ++++++++
+ dp_rx.c       | 37 +++++++++++++++++++++++++++++++++++++
+ dp_rx.h       |  1 +
+ mac.c         |  1 +
+ wifi7/dp.c    |  1 +
+ wifi7/dp_rx.c | 21 +++++++++++++++++++++
+ wifi7/dp_rx.h |  2 ++
+ 7 files changed, 71 insertions(+)
+
+diff --git a/dp.h b/dp.h
+index 108e27d..7b18720 100644
+--- a/dp.h
++++ b/dp.h
+@@ -397,6 +397,8 @@ struct ath12k_dp_arch_ops {
+ 				      struct ath12k_dp_rx_tid *rx_tid,
+ 				      u32 ba_win_sz, u16 ssn,
+ 				      bool update_ssn);
++	int (*rx_tid_reset_seq)(struct ath12k_dp *dp,
++				struct ath12k_dp_rx_tid *rx_tid);
+ 	int (*rx_assign_reoq)(struct ath12k_base *ab, struct ath12k_dp_peer *dp_peer,
+ 			      struct ath12k_dp_rx_tid *rx_tid,
+ 			      u16 ssn, enum hal_pn_type pn_type);
+@@ -608,6 +610,12 @@ static inline int ath12k_dp_arch_peer_rx_tid_reo_update(struct ath12k_dp *dp,
+ 					       ba_win_sz, ssn, update_ssn);
+ }
+ 
++static inline int ath12k_dp_arch_rx_tid_reset_seq(struct ath12k_dp *dp,
++						  struct ath12k_dp_rx_tid *rx_tid)
++{
++	return dp->ops->rx_tid_reset_seq(dp, rx_tid);
++}
++
+ static inline int ath12k_dp_arch_rx_assign_reoq(struct ath12k_dp *dp,
+ 						struct ath12k_dp_peer *dp_peer,
+ 						struct ath12k_dp_rx_tid *rx_tid,
+diff --git a/dp_rx.c b/dp_rx.c
+index 36be543..976cfdb 100644
+--- a/dp_rx.c
++++ b/dp_rx.c
+@@ -796,6 +796,43 @@ int ath12k_dp_rx_ampdu_stop(struct ath12k *ar,
+ 	return ret;
+ }
+ 
++/* On chips without rxdma1 the REO sees no frames while a monitor runs, and
++ * its sequence numbers stay where they were. Reset them before it gets
++ * frames again.
++ */
++void ath12k_dp_rx_reset_seq(struct ath12k_base *ab)
++{
++	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
++	struct ath12k_dp_link_peer *peer;
++	int tid, ret;
++
++	if (ab->hw_params->rxdma1_enable)
++		return;
++
++	spin_lock_bh(&dp->dp_lock);
++
++	list_for_each_entry(peer, &dp->peers, list) {
++		if (!peer->dp_peer)
++			continue;
++
++		for (tid = 0; tid <= IEEE80211_NUM_TIDS; tid++) {
++			if (!(peer->rx_tid_active_bitmask & (1 << tid)))
++				continue;
++
++			ret = ath12k_dp_arch_rx_tid_reset_seq(dp,
++							      &peer->dp_peer->rx_tid[tid]);
++			if (ret) {
++				ath12k_warn(ab, "failed to reset the sequence number of rx tid %d of peer %pM: %d\n",
++					    tid, peer->addr, ret);
++				goto unlock;
++			}
++		}
++	}
++
++unlock:
++	spin_unlock_bh(&dp->dp_lock);
++}
++
+ int ath12k_dp_rx_peer_pn_replay_config(struct ath12k_link_vif *arvif,
+ 				       const u8 *peer_addr,
+ 				       enum set_key_cmd key_cmd,
+diff --git a/dp_rx.h b/dp_rx.h
+index 8270047..ce73cf8 100644
+--- a/dp_rx.h
++++ b/dp_rx.h
+@@ -214,6 +214,7 @@ int ath12k_dp_rx_peer_pn_replay_config(struct ath12k_link_vif *arvif,
+ 				       const u8 *peer_addr,
+ 				       enum set_key_cmd key_cmd,
+ 				       struct ieee80211_key_conf *key);
++void ath12k_dp_rx_reset_seq(struct ath12k_base *ab);
+ void ath12k_dp_rx_peer_tid_cleanup(struct ath12k *ar, struct ath12k_dp_link_peer *peer);
+ void ath12k_dp_rx_peer_tid_delete(struct ath12k *ar,
+ 				  struct ath12k_dp_link_peer *peer, u8 tid);
+diff --git a/mac.c b/mac.c
+index e6c2927..3f4ae69 100644
+--- a/mac.c
++++ b/mac.c
+@@ -1538,6 +1538,7 @@ static int ath12k_mac_monitor_stop(struct ath12k *ar)
+ 
+ 	ar->monitor_started = false;
+ 	ar->num_started_vdevs--;
++	ath12k_dp_rx_reset_seq(ar->ab);
+ 	ret = ath12k_dp_tx_htt_monitor_mode_ring_config(ar, true);
+ 	ath12k_dbg(ar->ab, ATH12K_DBG_MAC, "mac monitor stopped ret %d\n", ret);
+ 	return ret;
+diff --git a/wifi7/dp.c b/wifi7/dp.c
+index 397da01..b6f4f7d 100644
+--- a/wifi7/dp.c
++++ b/wifi7/dp.c
+@@ -149,6 +149,7 @@ static const struct ath12k_dp_arch_ops ath12k_wifi7_dp_arch_ops = {
+ 	.rx_link_desc_return = ath12k_wifi7_dp_rx_link_desc_return,
+ 	.rx_frags_cleanup = ath12k_wifi7_dp_rx_frags_cleanup,
+ 	.peer_rx_tid_reo_update = ath12k_wifi7_peer_rx_tid_reo_update,
++	.rx_tid_reset_seq = ath12k_wifi7_dp_rx_tid_reset_seq,
+ 	.rx_assign_reoq = ath12k_wifi7_dp_rx_assign_reoq,
+ 	.peer_rx_tid_qref_setup = ath12k_wifi7_peer_rx_tid_qref_setup,
+ 	.peer_rx_tid_qref_reset = ath12k_wifi7_peer_rx_tid_qref_reset,
+diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
+index a32c804..b661cf5 100644
+--- a/wifi7/dp_rx.c
++++ b/wifi7/dp_rx.c
+@@ -230,6 +230,27 @@ int ath12k_wifi7_peer_rx_tid_reo_update(struct ath12k_dp *dp,
+ 	return 0;
+ }
+ 
++/* Mark the queue's sequence number as not valid, so that the REO takes it
++ * from the next frame.
++ */
++int ath12k_wifi7_dp_rx_tid_reset_seq(struct ath12k_dp *dp,
++				     struct ath12k_dp_rx_tid *rx_tid)
++{
++	struct ath12k_dp_rx_tid_rxq rx_tid_rxq;
++	struct ath12k_hal_reo_cmd cmd = {};
++
++	ath12k_dp_init_rx_tid_rxq(&rx_tid_rxq, rx_tid, true);
++
++	cmd.addr_lo = lower_32_bits(rx_tid_rxq.qbuf.paddr_aligned);
++	cmd.addr_hi = upper_32_bits(rx_tid_rxq.qbuf.paddr_aligned);
++	cmd.flag = HAL_REO_CMD_FLG_NEED_STATUS;
++	cmd.upd0 = HAL_REO_CMD_UPD0_SVLD;
++
++	return ath12k_wifi7_dp_reo_cmd_send(dp->ab, &rx_tid_rxq,
++					    HAL_REO_CMD_UPDATE_RX_QUEUE, &cmd,
++					    NULL);
++}
++
+ int ath12k_wifi7_dp_reo_cache_flush(struct ath12k_base *ab,
+ 				    struct ath12k_dp_rx_tid_rxq *rx_tid)
+ {
+diff --git a/wifi7/dp_rx.h b/wifi7/dp_rx.h
+index d68489f..f004ba3 100644
+--- a/wifi7/dp_rx.h
++++ b/wifi7/dp_rx.h
+@@ -51,6 +51,8 @@ int ath12k_wifi7_peer_rx_tid_reo_update(struct ath12k_dp *dp,
+ 					struct ath12k_dp_rx_tid *rx_tid,
+ 					u32 ba_win_sz, u16 ssn,
+ 					bool update_ssn);
++int ath12k_wifi7_dp_rx_tid_reset_seq(struct ath12k_dp *dp,
++				     struct ath12k_dp_rx_tid *rx_tid);
+ void ath12k_wifi7_peer_rx_tid_qref_reset(struct ath12k_base *ab, u16 peer_id, u16 tid);
+ bool
+ ath12k_wifi7_dp_rxdesc_mpdu_valid(struct ath12k_base *ab,
+-- 
+2.56.1
+

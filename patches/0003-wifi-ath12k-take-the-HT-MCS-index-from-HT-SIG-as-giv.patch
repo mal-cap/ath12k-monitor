@@ -1,0 +1,80 @@
+From 50ee9a745e6ef78cf4fa0fa7433ac24cd82d57d8 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Sat, 31 Oct 2026 21:15:54 -0400
+Subject: [PATCH 03/32] wifi: ath12k: take the HT MCS index from HT-SIG as
+ given in monitor RX
+
+The monitor path's ppdu_info->mcs holds either the per-stream MCS from the
+user info, with ppdu_info->nss, or the HT MCS index from HT-SIG, which
+already includes the streams (and from which nss is derived). For an
+index above 7, ath12k_dp_mon_fill_rx_rate() warns "invalid mcs in HT
+mode" and leaves rate_idx as it was for an earlier frame, with encoding
+set to HT; mac80211 then warns "Rate marked as an HT rate but passed
+status->rate_idx is not an MCS index" and drops the frame.
+
+Use an MCS above 7 as the index itself, and mark the frame legacy when
+the index is still out of range instead of passing a stale one.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ core.h   |  1 +
+ dp_mon.c | 17 +++++++++++++----
+ 2 files changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/core.h b/core.h
+index 99d71da..98e6335 100644
+--- a/core.h
++++ b/core.h
+@@ -90,6 +90,7 @@ enum wme_ac {
+ };
+ 
+ #define ATH12K_HT_MCS_MAX	7
++#define ATH12K_HT_MCS_IDX_MAX	76
+ #define ATH12K_VHT_MCS_MAX	9
+ #define ATH12K_HE_MCS_MAX	11
+ #define ATH12K_EHT_MCS_MAX	15
+diff --git a/dp_mon.c b/dp_mon.c
+index ae14e11..e7ee8ad 100644
+--- a/dp_mon.c
++++ b/dp_mon.c
+@@ -110,7 +110,7 @@ ath12k_dp_mon_fill_rx_rate(struct ath12k_pdev_dp *dp_pdev,
+ 	struct ath12k_base *ab = dp->ab;
+ 	struct ieee80211_supported_band *sband;
+ 	enum rx_msdu_start_pkt_type pkt_type;
+-	u8 rate_mcs, nss, sgi;
++	u8 rate_mcs, rate_idx, nss, sgi;
+ 	bool is_cck;
+ 
+ 	pkt_type = ppdu_info->preamble_type;
+@@ -132,14 +132,23 @@ ath12k_dp_mon_fill_rx_rate(struct ath12k_pdev_dp *dp_pdev,
+ 		}
+ 		break;
+ 	case RX_MSDU_START_PKT_TYPE_11N:
+-		rx_status->encoding = RX_ENC_HT;
+-		if (rate_mcs > ATH12K_HT_MCS_MAX) {
++		/* HT-SIG gives the MCS index with the streams in it, the
++		 * user info the per-stream MCS and a stream count.
++		 */
++		if (rate_mcs > ATH12K_HT_MCS_MAX)
++			rate_idx = rate_mcs;
++		else
++			rate_idx = rate_mcs + (8 * (nss - 1));
++		if (rate_idx > ATH12K_HT_MCS_IDX_MAX) {
+ 			ath12k_warn(ab,
+ 				    "Received with invalid mcs in HT mode %d\n",
+ 				     rate_mcs);
++			rx_status->encoding = RX_ENC_LEGACY;
++			rx_status->rate_idx = 0;
+ 			break;
+ 		}
+-		rx_status->rate_idx = rate_mcs + (8 * (nss - 1));
++		rx_status->encoding = RX_ENC_HT;
++		rx_status->rate_idx = rate_idx;
+ 		if (sgi)
+ 			rx_status->enc_flags |= RX_ENC_FLAG_SHORT_GI;
+ 		break;
+-- 
+2.56.1
+
