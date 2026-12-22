@@ -1,0 +1,38 @@
+From dce315d968488266ee02693cac618f8fc79455ad Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:25:36 -0500
+Subject: [PATCH 27/28] wifi: ath12k: don't reuse management buffer IDs at once
+
+The ID that ties a management TX completion to its frame is always the
+lowest free one. Deleting a vdev frees the IDs of the frames the firmware
+held for it, and the next frames get the same IDs. If the firmware
+completes one of the old frames late, for example after the vdev delete
+has timed out, the completion ends a new frame that the firmware may still
+be reading.
+
+Allocate the IDs in a cycle, so that a late completion finds no frame and
+only gives a warning. The reuse is in the stock driver.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index 5cef929..be630db 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9253,8 +9253,8 @@ static int ath12k_mac_mgmt_tx_wmi(struct ath12k *ar, struct ath12k_link_vif *arv
+ 
+ 	skb_cb->ar = ar;
+ 	spin_lock_bh(&ar->txmgmt_idr_lock);
+-	buf_id = idr_alloc(&ar->txmgmt_idr, skb, 0,
+-			   ATH12K_TX_MGMT_NUM_PENDING_MAX, GFP_ATOMIC);
++	buf_id = idr_alloc_cyclic(&ar->txmgmt_idr, skb, 0,
++				  ATH12K_TX_MGMT_NUM_PENDING_MAX, GFP_ATOMIC);
+ 	spin_unlock_bh(&ar->txmgmt_idr_lock);
+ 	if (buf_id < 0)
+ 		return -ENOSPC;
+-- 
+2.56.1
+
