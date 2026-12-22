@@ -1,0 +1,95 @@
+From df09b3abac133eb93687c131dd4785a423cc3fa5 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:30:52 -0500
+Subject: [PATCH 36/37] wifi: ath12k: don't give monitor frames without a known
+ key to our interfaces
+
+On chips without rxdma1, the monitor path hands the PN state over from the
+REO before it gives an encrypted unicast frame to one of our interfaces.
+This needs the peer and its key. If either isn't found, for example while
+a peer is being mapped or removed, the hand-over is skipped but the frame
+is still delivered. mac80211 then checks the PN against a counter that
+wasn't raised to what the REO had passed, so a frame received before the
+monitor started could be accepted a second time.
+
+Give the frame only to the monitor when the hand-over can't be done.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/dp_mon.c | 26 +++++++++++++++++---------
+ 1 file changed, 17 insertions(+), 9 deletions(-)
+
+diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
+index 19a5d2f..d7a2f9a 100644
+--- a/wifi7/dp_mon.c
++++ b/wifi7/dp_mon.c
+@@ -2739,20 +2739,23 @@ ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *i
+  * received before the monitor started can't be replayed now, and note the
+  * highest PN given from here, which the REO path won't pass again once the
+  * monitor stops. Group frames need neither: mac80211 checks their PN on
+- * both paths.
++ * both paths. Return false if there is no peer or key to do it for, as the
++ * frame can't be given to the interface then.
+  */
+-static void
++static bool
+ ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
+ 			   const struct ath12k_wifi7_dp_mon_own_info *info)
+ {
+ 	struct ath12k_dp_rx_tid *rx_tid;
+ 	struct ieee80211_key_conf *key;
+ 	struct ath12k_dp_peer *peer;
++	bool tkip, ret = false;
+ 	u64 pn, reo_pn;
+-	bool tkip;
+ 
+-	if (info->mcbc || info->tid > IEEE80211_NUM_TIDS)
+-		return;
++	if (info->mcbc)
++		return true;
++	if (info->tid > IEEE80211_NUM_TIDS)
++		return false;
+ 
+ 	tkip = info->enctype == HAL_ENCRYPT_TYPE_TKIP_NO_MIC ||
+ 	       info->enctype == HAL_ENCRYPT_TYPE_TKIP_MIC;
+@@ -2765,17 +2768,23 @@ ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
+ 
+ 	rx_tid = &peer->rx_tid[info->tid];
+ 	key = peer->keys[peer->ucast_keyidx];
++	if (!key)
++		goto unlock;
++
+ 	reo_pn = READ_ONCE(rx_tid->reo_pn);
+-	if (key && reo_pn > rx_tid->mon_synced_pn) {
++	if (reo_pn > rx_tid->mon_synced_pn) {
+ 		ath12k_dp_rx_key_raise_rx_pn(key, info->qos ? info->tid : 0,
+ 					     reo_pn);
+ 		rx_tid->mon_synced_pn = reo_pn;
+ 	}
+ 	if (pn > READ_ONCE(rx_tid->mon_pn))
+ 		WRITE_ONCE(rx_tid->mon_pn, pn);
++	ret = true;
+ 
+ unlock:
+ 	rcu_read_unlock();
++
++	return ret;
+ }
+ 
+ static int
+@@ -2857,10 +2866,9 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 		else
+ 			crypt_flags = ath12k_wifi7_dp_mon_own_crypto(&own_info);
+ 
+-		if (!crypt_flags)
++		if (!crypt_flags ||
++		    (!mgmt && !ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info)))
+ 			own = false;
+-		else if (!mgmt)
+-			ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info);
+ 	}
+ 
+ 	do {
+-- 
+2.56.1
+
