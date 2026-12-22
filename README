@@ -1,4 +1,4 @@
-ath12k (Linux v7.3.9) with monitor and injection patches for Qualcomm
+ath12k (Linux v7.4) with monitor and injection patches for Qualcomm
 WCN7850 (FastConnect 7800).
 
 Adds
@@ -27,7 +27,7 @@ Fixes in stock ath12k
 Installing
 ----------
 
-Linux 7.3.x only.
+Linux 7.4.x only.
 
 * sudo dkms add .
 * sudo dkms install ath12k-monitor/7.3.9.5

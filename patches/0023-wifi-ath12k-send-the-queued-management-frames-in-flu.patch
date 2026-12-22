@@ -1,7 +1,7 @@
-From 91c96667ab806c5eec665bb4c3f0b94df09dc6b8 Mon Sep 17 00:00:00 2001
+From 0cdbb90c5be4137c9da548ef6300e0d0f8d43797 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:08:14 -0500
-Subject: [PATCH 23/24] wifi: ath12k: send the queued management frames in
+Subject: [PATCH 23/39] wifi: ath12k: send the queued management frames in
  flush
 
 The firmware is given at most 32 management frames at a time. A flush
@@ -36,7 +36,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  2 files changed, 66 insertions(+), 16 deletions(-)
 
 diff --git a/mac.c b/mac.c
-index 048606d..abe54c6 100644
+index 0ba04f3..0ad52b8 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9308,7 +9308,9 @@ static void ath12k_mgmt_over_wmi_tx_purge(struct ath12k *ar)
@@ -169,7 +169,7 @@ index 048606d..abe54c6 100644
  			    "failed to flush mgmt transmit queue, mgmt pkts pending %d\n",
  			    atomic_read(&ar->num_pending_mgmt_tx));
 diff --git a/wmi.c b/wmi.c
-index 8b45793..2f0b1eb 100644
+index 0c87443..a0ae765 100644
 --- a/wmi.c
 +++ b/wmi.c
 @@ -6516,9 +6516,9 @@ static int wmi_process_mgmt_tx_comp(struct ath12k *ar, u32 desc_id,

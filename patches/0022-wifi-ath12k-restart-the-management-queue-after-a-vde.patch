@@ -1,7 +1,7 @@
-From b8200d1acaa09633d77ecd43db2b9fdb927dc186 Mon Sep 17 00:00:00 2001
+From 414252fe09ca30d4f0f372f5df2c4ff77f818980 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:07:23 -0500
-Subject: [PATCH 22/23] wifi: ath12k: restart the management queue after a vdev
+Subject: [PATCH 22/39] wifi: ath12k: restart the management queue after a vdev
  is deleted
 
 The firmware is given at most 32 management frames at a time. The
@@ -21,7 +21,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 4 insertions(+)
 
 diff --git a/mac.c b/mac.c
-index b70938a..048606d 100644
+index 206a13f..0ba04f3 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9230,6 +9230,10 @@ static void ath12k_mac_link_txmgmt_cleanup(struct ath12k *ar,

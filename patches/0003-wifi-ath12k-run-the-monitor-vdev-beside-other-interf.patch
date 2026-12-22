@@ -1,7 +1,7 @@
-From e22dadd8b56f0452a2f592d746fc8c150ebd3b68 Mon Sep 17 00:00:00 2001
+From ec30fdb4618271f825b8182bde3f12908d04c28b Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 14:15:03 -0400
-Subject: [PATCH 3/9] wifi: ath12k: run the monitor vdev beside other
+Subject: [PATCH 3/39] wifi: ath12k: run the monitor vdev beside other
  interfaces
 
 cfg80211 only lets a monitor interface set a channel when no other
@@ -36,7 +36,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 73 insertions(+)
 
 diff --git a/mac.c b/mac.c
-index beccf11..a569e9a 100644
+index 7872e7c..6b61619 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -10870,6 +10870,67 @@ unlock:

@@ -1,7 +1,7 @@
-From 5d19bfeab90ddefcae466260062c616a3223df4f Mon Sep 17 00:00:00 2001
+From d8f4824b118694f00ce85d72107a242e15f60a1c Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:49 -0500
-Subject: [PATCH 33/34] wifi: ath12k: send injected data on an encrypted AP
+Subject: [PATCH 33/39] wifi: ath12k: send injected data on an encrypted AP
  over WMI
 
 On an AP with WPA or RSN the firmware holds the data of a station until its
@@ -24,7 +24,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  2 files changed, 14 insertions(+), 11 deletions(-)
 
 diff --git a/mac.c b/mac.c
-index be630db..debabf2 100644
+index 0dc2a69..c8877a6 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -1662,14 +1662,11 @@ static void ath12k_mac_set_arvif_ies(struct ath12k_link_vif *arvif,
@@ -48,10 +48,10 @@ index be630db..debabf2 100644
  	ext_cap_ie = cfg80211_find_elem(WLAN_EID_EXT_CAPABILITY, start, rem_len);
  	if (ext_cap_ie && ext_cap_ie->datalen >= 11 &&
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index dfe82be..7832e3f 100644
+index 37be1a8..7e0d9e1 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -900,17 +900,23 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+@@ -914,17 +914,23 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
  /* Injected data to a station of our AP can take the data path, which has the
   * station's queue and rate control. It is sent raw and unencrypted there.
   */
@@ -77,7 +77,7 @@ index dfe82be..7832e3f 100644
  	/* The hardware looks the peer up by DA, but @sta is that of addr1 */
  	if (!ether_addr_equal(ieee80211_get_DA(hdr), hdr->addr1))
  		return false;
-@@ -1009,7 +1015,7 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+@@ -1023,7 +1029,7 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
  
  		skb_cb->flags |= ATH12K_SKB_HW_80211_ENCAP;
  	} else if ((info_flags & IEEE80211_TX_CTL_INJECTED) &&

@@ -1,7 +1,7 @@
-From 4789580ea8cf8c412cb9f3059084c29ef102e7fe Mon Sep 17 00:00:00 2001
+From 199d591dd1a6bd046c265c323c47e72c353900e0 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sun, 1 Nov 2026 00:15:29 -0400
-Subject: [PATCH 8/9] wifi: ath12k: hand the PN state over between the REO and
+Subject: [PATCH 8/39] wifi: ath12k: hand the PN state over between the REO and
  the monitor path
 
 On chips without a separate monitor ring, the frames for our own
@@ -56,10 +56,10 @@ index 3503840..ca3a7dd 100644
  	bool use_4addr;
  };
 diff --git a/dp_rx.c b/dp_rx.c
-index 3628344..cc950c6 100644
+index 36be543..4c028fd 100644
 --- a/dp_rx.c
 +++ b/dp_rx.c
-@@ -1590,6 +1590,85 @@ u64 ath12k_dp_rx_h_get_pn(struct ath12k_dp *dp, struct sk_buff *skb)
+@@ -1581,6 +1581,85 @@ u64 ath12k_dp_rx_h_get_pn(struct ath12k_dp *dp, struct sk_buff *skb)
  }
  EXPORT_SYMBOL(ath12k_dp_rx_h_get_pn);
  
@@ -146,7 +146,7 @@ index 3628344..cc950c6 100644
  {
  	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
 diff --git a/dp_rx.h b/dp_rx.h
-index 0660db0..976527b 100644
+index 8270047..4d091d5 100644
 --- a/dp_rx.h
 +++ b/dp_rx.h
 @@ -33,6 +33,15 @@ struct ath12k_dp_rx_tid {
@@ -190,7 +190,7 @@ index 0660db0..976527b 100644
  			       struct sk_buff_head *frag_list,
  			       struct sk_buff *cur_frag);
 diff --git a/mac.c b/mac.c
-index a569e9a..2779970 100644
+index 6b61619..a684612 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -6154,6 +6154,8 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
@@ -290,10 +290,10 @@ index ad7a2d8..e6b8021 100644
  
  	do {
 diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
-index 95d87dd..0751602 100644
+index a32c804..ef0906d 100644
 --- a/wifi7/dp_rx.c
 +++ b/wifi7/dp_rx.c
-@@ -324,6 +324,49 @@ static void ath12k_wifi7_dp_rx_h_csum_offload(struct sk_buff *msdu,
+@@ -333,6 +333,49 @@ static void ath12k_wifi7_dp_rx_h_csum_offload(struct sk_buff *msdu,
  			   CHECKSUM_NONE : CHECKSUM_UNNECESSARY;
  }
  
@@ -343,7 +343,7 @@ index 95d87dd..0751602 100644
  static int ath12k_wifi7_dp_rx_h_mpdu(struct ath12k_pdev_dp *dp_pdev,
  				     struct sk_buff *msdu,
  				     struct hal_rx_desc_data *rx_info)
-@@ -376,6 +419,11 @@ static int ath12k_wifi7_dp_rx_h_mpdu(struct ath12k_pdev_dp *dp_pdev,
+@@ -385,6 +428,11 @@ static int ath12k_wifi7_dp_rx_h_mpdu(struct ath12k_pdev_dp *dp_pdev,
  	if (enctype != HAL_ENCRYPT_TYPE_OPEN && !err_bitmap)
  		is_decrypted = rx_info->is_decrypted;
  

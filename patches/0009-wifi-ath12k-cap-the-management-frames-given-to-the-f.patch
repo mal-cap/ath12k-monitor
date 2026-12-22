@@ -1,7 +1,7 @@
-From 127a84f02d49461f88e47f621cda3bf123040409 Mon Sep 17 00:00:00 2001
+From a9cd848291b7634e21a70e5da2fdc639eb9708d5 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 19 Dec 2026 14:59:11 -0500
-Subject: [PATCH 9/9] wifi: ath12k: cap the management frames given to the
+Subject: [PATCH 9/39] wifi: ath12k: cap the management frames given to the
  firmware at once
 
 The host queues up to ATH12K_TX_MGMT_NUM_PENDING_MAX (512) management
@@ -40,7 +40,7 @@ index 98e6335..65933bd 100644
  /* Pending management packets threshold for dropping probe responses */
  #define ATH12K_PRB_RSP_DROP_THRESHOLD ((ATH12K_TX_MGMT_TARGET_MAX_SUPPORT_WMI * 3) / 4)
 diff --git a/mac.c b/mac.c
-index 2779970..1b37382 100644
+index a684612..39f3df5 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9484,7 +9484,13 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
@@ -59,7 +59,7 @@ index 2779970..1b37382 100644
  		if (!skb_cb->vif) {
  			ath12k_warn(ar->ab, "no vif found for mgmt frame\n");
 diff --git a/wmi.c b/wmi.c
-index b0610ce..2d32f8d 100644
+index 75b2599..b2b522f 100644
 --- a/wmi.c
 +++ b/wmi.c
 @@ -6499,6 +6499,8 @@ static int wmi_process_mgmt_tx_comp(struct ath12k *ar, u32 desc_id,

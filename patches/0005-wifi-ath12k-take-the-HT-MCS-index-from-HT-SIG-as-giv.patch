@@ -1,7 +1,7 @@
-From 789a103aafb9596afcb573f17d7f74f9720717c3 Mon Sep 17 00:00:00 2001
+From cf1ac7e15ff5639ad23e5a5e5a780413927639ae Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 21:15:54 -0400
-Subject: [PATCH 5/9] wifi: ath12k: take the HT MCS index from HT-SIG as given
+Subject: [PATCH 5/39] wifi: ath12k: take the HT MCS index from HT-SIG as given
  in monitor RX
 
 The monitor path's ppdu_info->mcs holds either the per-stream MCS from the
@@ -36,7 +36,7 @@ index 99d71da..98e6335 100644
  #define ATH12K_HE_MCS_MAX	11
  #define ATH12K_EHT_MCS_MAX	15
 diff --git a/dp_mon.c b/dp_mon.c
-index fdbdad7..20c2c43 100644
+index ae14e11..e7ee8ad 100644
 --- a/dp_mon.c
 +++ b/dp_mon.c
 @@ -110,7 +110,7 @@ ath12k_dp_mon_fill_rx_rate(struct ath12k_pdev_dp *dp_pdev,

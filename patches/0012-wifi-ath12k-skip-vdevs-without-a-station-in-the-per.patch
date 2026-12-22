@@ -1,7 +1,7 @@
-From 3b387543333012823f877c9664c8aa294411521f Mon Sep 17 00:00:00 2001
+From b5a3a3198fb2f22aa529c5c63d63c8c3b804c9aa Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:34:32 -0500
-Subject: [PATCH 12/13] wifi: ath12k: skip vdevs without a station in the
+Subject: [PATCH 12/39] wifi: ath12k: skip vdevs without a station in the
  per-chain RSSI stats
 
 The firmware reports the per-chain RSSI of every active vdev in reply to
@@ -31,10 +31,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 12 insertions(+), 9 deletions(-)
 
 diff --git a/wmi.c b/wmi.c
-index 6e1b454..2930f80 100644
+index 683e16f..a3becc3 100644
 --- a/wmi.c
 +++ b/wmi.c
-@@ -8478,9 +8478,9 @@ static int ath12k_wmi_tlv_fw_stats_data_parse(struct ath12k_base *ab,
+@@ -8472,9 +8472,9 @@ static int ath12k_wmi_tlv_fw_stats_data_parse(struct ath12k_base *ab,
  					   "wmi stats vdev id %d snr %d\n",
  					   src->vdev_id, src->beacon_snr);
  			} else {
@@ -47,7 +47,7 @@ index 6e1b454..2930f80 100644
  			}
  			spin_unlock_bh(&ab->base_lock);
  		}
-@@ -8588,13 +8588,18 @@ static int ath12k_wmi_tlv_rssi_chain_parse(struct ath12k_base *ab,
+@@ -8582,13 +8582,18 @@ static int ath12k_wmi_tlv_rssi_chain_parse(struct ath12k_base *ab,
  		   "stats bssid %pM vif %p\n",
  		   arvif->bssid, arvif->ahvif->vif);
  
@@ -70,7 +70,7 @@ index 6e1b454..2930f80 100644
  	}
  
  	BUILD_BUG_ON(ARRAY_SIZE(arsta->chain_signal) >
-@@ -8603,8 +8608,6 @@ static int ath12k_wmi_tlv_rssi_chain_parse(struct ath12k_base *ab,
+@@ -8597,8 +8602,6 @@ static int ath12k_wmi_tlv_rssi_chain_parse(struct ath12k_base *ab,
  	for (j = 0; j < ARRAY_SIZE(arsta->chain_signal); j++)
  		arsta->chain_signal[j] = le32_to_cpu(stats_rssi->rssi_avg_beacon[j]);
  

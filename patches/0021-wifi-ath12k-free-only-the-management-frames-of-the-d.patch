@@ -1,7 +1,7 @@
-From 184c4f726b72860fd46ce420c7e28b9174d35a52 Mon Sep 17 00:00:00 2001
+From eabcef530341ad5677adf2ea308041b6ad88e4e9 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:07:18 -0500
-Subject: [PATCH 21/22] wifi: ath12k: free only the management frames of the
+Subject: [PATCH 21/39] wifi: ath12k: free only the management frames of the
  deleted link
 
 Deleting a vdev frees the management frames that the firmware still
@@ -23,7 +23,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/mac.c b/mac.c
-index e427ffd..b70938a 100644
+index fd58341..206a13f 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9218,8 +9218,8 @@ void ath12k_mac_tx_mgmt_pending_free(struct ath12k *ar)

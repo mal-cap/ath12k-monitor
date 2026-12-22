@@ -1,7 +1,7 @@
-From e3b04f68293aee4bce231b6b9a389782f3138b52 Mon Sep 17 00:00:00 2001
+From bfeacaa9072c00d3f0e88b04b56787a775bf4acd Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 14:43:32 -0400
-Subject: [PATCH 4/9] wifi: ath12k: send injected frames as given on AP and
+Subject: [PATCH 4/39] wifi: ath12k: send injected frames as given on AP and
  station interfaces
 
 When a frame is injected on a monitor interface and its transmitter
@@ -23,10 +23,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index 7b86f32..7cb9514 100644
+index b1c17cc..6f11c35 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -979,7 +979,12 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+@@ -993,7 +993,12 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
  		is_mcast = is_multicast_ether_addr(eth->h_dest);
  
  		skb_cb->flags |= ATH12K_SKB_HW_80211_ENCAP;

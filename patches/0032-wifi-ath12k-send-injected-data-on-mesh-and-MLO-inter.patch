@@ -1,7 +1,7 @@
-From 1080ff9fb5e9fcf1e15dfa53fb91b08ab7e94796 Mon Sep 17 00:00:00 2001
+From cbe5aaa4c33563f68702d6d615ee53d7791b9663 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:42 -0500
-Subject: [PATCH 32/33] wifi: ath12k: send injected data on mesh and MLO
+Subject: [PATCH 32/39] wifi: ath12k: send injected data on mesh and MLO
  interfaces over WMI
 
 A mesh interface uses an AP vdev too, so injected data to a mesh peer
@@ -20,10 +20,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index 7686e11..dfe82be 100644
+index 85007d0..37be1a8 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -904,7 +904,10 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
+@@ -918,7 +918,10 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
  					    struct ieee80211_sta *sta,
  					    struct ieee80211_hdr *hdr)
  {

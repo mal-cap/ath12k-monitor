@@ -1,7 +1,7 @@
-From ba907c2eb65c613a794003482bd729060e09532b Mon Sep 17 00:00:00 2001
+From 4d4df172d7dc8bdb1461b3945fbe1756d65cfb18 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:35:12 -0500
-Subject: [PATCH 13/14] wifi: ath12k: free the firmware stats that are not
+Subject: [PATCH 13/39] wifi: ath12k: free the firmware stats that are not
  handed over
 
 ath12k_update_stats_event() hands over only the list that matches the
@@ -19,10 +19,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 1 insertion(+), 5 deletions(-)
 
 diff --git a/wmi.c b/wmi.c
-index 2930f80..8b45793 100644
+index a3becc3..0c87443 100644
 --- a/wmi.c
 +++ b/wmi.c
-@@ -8760,12 +8760,8 @@ complete:
+@@ -8754,12 +8754,8 @@ complete:
  	spin_unlock_bh(&ar->data_lock);
  	rcu_read_unlock();
  

@@ -1,7 +1,7 @@
-From 0f0ab75ae176a47b9289de31b7bbde2fb591970f Mon Sep 17 00:00:00 2001
+From 7596b4af9b06280e8f843f18d95c5936bc94f654 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 19 Dec 2026 23:10:32 -0500
-Subject: [PATCH 10/11] wifi: ath12k: send injected frames at the rate given in
+Subject: [PATCH 10/39] wifi: ath12k: send injected frames at the rate given in
  radiotap
 
 Injected frames go to the firmware over WMI management tx, which sends
@@ -55,7 +55,7 @@ index 65933bd..2dd37af 100644
  	dma_addr_t paddr;
  	bool is_first_msdu;
 diff --git a/mac.c b/mac.c
-index 1b37382..b460ece 100644
+index 39f3df5..daa97c7 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9540,6 +9540,64 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
@@ -137,10 +137,10 @@ index ae44ebf..466203a 100644
  		       bool is_prb_rsp);
  void ath12k_mac_add_p2p_noa_ie(struct ath12k *ar,
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index 7cb9514..72e172d 100644
+index 6f11c35..5269155 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -926,6 +926,7 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+@@ -940,6 +940,7 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
  	u16 mcbc_gsn;
  	u8 cb_flags;
  	u8 link_id;
@@ -148,7 +148,7 @@ index 7cb9514..72e172d 100644
  	int ret;
  	struct ath12k_dp *tmp_dp;
  
-@@ -935,8 +936,12 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+@@ -949,8 +950,12 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
  	}
  
  	link_id = u32_get_bits(info->control.flags, IEEE80211_TX_CTRL_MLO_LINK);
@@ -162,7 +162,7 @@ index 7cb9514..72e172d 100644
  	if (key) {
  		skb_cb->cipher = key->cipher;
 diff --git a/wmi.c b/wmi.c
-index 2d32f8d..6e1b454 100644
+index b2b522f..683e16f 100644
 --- a/wmi.c
 +++ b/wmi.c
 @@ -789,9 +789,10 @@ int ath12k_wmi_mgmt_send(struct ath12k_link_vif *arvif, u32 buf_id,

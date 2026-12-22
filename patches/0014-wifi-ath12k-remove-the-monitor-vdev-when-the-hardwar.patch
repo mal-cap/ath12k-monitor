@@ -1,7 +1,7 @@
-From 24353a21f27d0457293c4950638db5e6a3b18f70 Mon Sep 17 00:00:00 2001
+From 7b92c06aae6aab545411df35608518d91b0df05d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:34:52 -0500
-Subject: [PATCH 14/15] wifi: ath12k: remove the monitor vdev when the hardware
+Subject: [PATCH 14/39] wifi: ath12k: remove the monitor vdev when the hardware
  is stopped
 
 When the system suspends without WoWLAN, mac80211 removes every interface
@@ -35,7 +35,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 28 insertions(+)
 
 diff --git a/mac.c b/mac.c
-index b460ece..beb926f 100644
+index daa97c7..53618de 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -10134,6 +10134,31 @@ static void ath12k_mac_stop(struct ath12k *ar)

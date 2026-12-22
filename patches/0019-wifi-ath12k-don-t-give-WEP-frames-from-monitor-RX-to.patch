@@ -1,7 +1,7 @@
-From 76f73708c2f92b3e5d95e6f20b673092d6afe082 Mon Sep 17 00:00:00 2001
+From bd43aded2d3b04db85ea8d634b483a7ea142ea9f Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:36:29 -0500
-Subject: [PATCH 19/20] wifi: ath12k: don't give WEP frames from monitor RX to
+Subject: [PATCH 19/39] wifi: ath12k: don't give WEP frames from monitor RX to
  our interfaces
 
 Before a protected frame from the monitor path is given to our own

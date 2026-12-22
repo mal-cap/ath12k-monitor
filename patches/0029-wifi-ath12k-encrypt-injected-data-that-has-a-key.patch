@@ -1,7 +1,7 @@
-From dbb7dda09799b5a6f095a317c836542fb64b393d Mon Sep 17 00:00:00 2001
+From ce1690a68a20deb38a219184c746106a51bd5ed9 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:34 -0500
-Subject: [PATCH 29/30] wifi: ath12k: encrypt injected data that has a key
+Subject: [PATCH 29/39] wifi: ath12k: encrypt injected data that has a key
 
 A program can ask for encryption of an injected frame with a flag in
 radiotap. mac80211 then sets the Protected bit, gives the driver the key
@@ -22,10 +22,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index 0ef3c5b..0fbfec7 100644
+index fdb5d04..ee15348 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -1005,10 +1005,11 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+@@ -1019,10 +1019,11 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
  		   ath12k_wifi7_mac_injected_on_dp(ahvif, sta, hdr)) {
  		skb_cb->flags |= ATH12K_SKB_INJECTED;
  	} else if (ieee80211_is_mgmt(hdr->frame_control) ||

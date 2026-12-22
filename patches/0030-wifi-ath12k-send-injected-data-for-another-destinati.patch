@@ -1,7 +1,7 @@
-From ca64e019b8926ffd3f654a50a919569674f722e9 Mon Sep 17 00:00:00 2001
+From 91cb818a35aa96d31ed9f265f1bda8e5178389d7 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:37 -0500
-Subject: [PATCH 30/31] wifi: ath12k: send injected data for another
+Subject: [PATCH 30/39] wifi: ath12k: send injected data for another
  destination over WMI
 
 Injected data takes the data path when addr1 is a station of our AP. On an
@@ -20,10 +20,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 4 insertions(+)
 
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index 0fbfec7..5450599 100644
+index ee15348..aa82b01 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -908,6 +908,10 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
+@@ -922,6 +922,10 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
  	    !ieee80211_is_data(hdr->frame_control))
  		return false;
  

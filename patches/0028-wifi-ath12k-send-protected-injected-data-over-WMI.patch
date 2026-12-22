@@ -1,7 +1,7 @@
-From c89196b63e27323fe888863fa12f0243f2413b1f Mon Sep 17 00:00:00 2001
+From 52657dea7ec8f70a3baf4047ef0b57156c479172 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:31 -0500
-Subject: [PATCH 28/29] wifi: ath12k: send protected injected data over WMI
+Subject: [PATCH 28/39] wifi: ath12k: send protected injected data over WMI
 
 Injected data to a station of our AP is sent on the data path, raw and
 unencrypted. If the program encrypted the frame itself, the Protected bit
@@ -23,10 +23,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 19 insertions(+), 6 deletions(-)
 
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index 420bdc6..0ef3c5b 100644
+index 858cbee..fdb5d04 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -897,6 +897,23 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+@@ -911,6 +911,23 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
  	},
  };
  
@@ -50,7 +50,7 @@ index 420bdc6..0ef3c5b 100644
  /* Note: called under rcu_read_lock() */
  static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
  				   struct ieee80211_tx_control *control,
-@@ -984,12 +1001,8 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+@@ -998,12 +1015,8 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
  		is_mcast = is_multicast_ether_addr(eth->h_dest);
  
  		skb_cb->flags |= ATH12K_SKB_HW_80211_ENCAP;

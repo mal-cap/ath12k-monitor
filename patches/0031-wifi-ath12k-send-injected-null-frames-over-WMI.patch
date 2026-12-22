@@ -1,7 +1,7 @@
-From 77d7de2fb7b4e734b404f40ce7f829d346d36419 Mon Sep 17 00:00:00 2001
+From 89df8db7643155c2ea6ae1f84b6e706de2bbf1b9 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:27:40 -0500
-Subject: [PATCH 31/32] wifi: ath12k: send injected null frames over WMI
+Subject: [PATCH 31/39] wifi: ath12k: send injected null frames over WMI
 
 Null frames have no payload. The normal data path hands them to the
 firmware instead of the station's queue. Injected null frames to a station
@@ -16,10 +16,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/wifi7/hw.c b/wifi7/hw.c
-index 5450599..7686e11 100644
+index aa82b01..85007d0 100644
 --- a/wifi7/hw.c
 +++ b/wifi7/hw.c
-@@ -905,7 +905,7 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
+@@ -919,7 +919,7 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
  					    struct ieee80211_hdr *hdr)
  {
  	if (!sta || ahvif->vdev_type != WMI_VDEV_TYPE_AP ||
