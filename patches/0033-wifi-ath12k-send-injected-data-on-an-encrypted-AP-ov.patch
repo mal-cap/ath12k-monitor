@@ -1,0 +1,91 @@
+From 5d19bfeab90ddefcae466260062c616a3223df4f Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:27:49 -0500
+Subject: [PATCH 33/34] wifi: ath12k: send injected data on an encrypted AP
+ over WMI
+
+On an AP with WPA or RSN the firmware holds the data of a station until its
+keys are set. Injected data to a station without keys expires in the queue
+and is never sent. The program isn't told either. Over WMI the same frames
+are sent and acknowledged.
+
+Use the data path only if the beacon has no WPA or RSN element. The driver
+tells the firmware to wait for the keys based on the same elements. This
+includes stations that have their keys. They discard unprotected data
+anyway, except for EAPOL, so its speed doesn't matter.
+
+The two flags were cleared and set again with each beacon update. Set them
+once, so that a frame sent meanwhile doesn't take the wrong path.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c      | 13 +++++--------
+ wifi7/hw.c | 12 +++++++++---
+ 2 files changed, 14 insertions(+), 11 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index be630db..debabf2 100644
+--- a/mac.c
++++ b/mac.c
+@@ -1662,14 +1662,11 @@ static void ath12k_mac_set_arvif_ies(struct ath12k_link_vif *arvif,
+ 	tail = skb_tail_pointer(bcn);
+ 	rem_len = tail - start;
+ 
+-	arvif->rsnie_present = false;
+-	arvif->wpaie_present = false;
+-
+-	if (cfg80211_find_ie(WLAN_EID_RSN, start, rem_len))
+-		arvif->rsnie_present = true;
+-	if (cfg80211_find_vendor_ie(WLAN_OUI_MICROSOFT, WLAN_OUI_TYPE_MICROSOFT_WPA,
+-				    start, rem_len))
+-		arvif->wpaie_present = true;
++	/* .tx reads these without a lock, so set them only once */
++	arvif->rsnie_present = !!cfg80211_find_ie(WLAN_EID_RSN, start, rem_len);
++	arvif->wpaie_present = !!cfg80211_find_vendor_ie(WLAN_OUI_MICROSOFT,
++							 WLAN_OUI_TYPE_MICROSOFT_WPA,
++							 start, rem_len);
+ 
+ 	ext_cap_ie = cfg80211_find_elem(WLAN_EID_EXT_CAPABILITY, start, rem_len);
+ 	if (ext_cap_ie && ext_cap_ie->datalen >= 11 &&
+diff --git a/wifi7/hw.c b/wifi7/hw.c
+index dfe82be..7832e3f 100644
+--- a/wifi7/hw.c
++++ b/wifi7/hw.c
+@@ -900,17 +900,23 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ /* Injected data to a station of our AP can take the data path, which has the
+  * station's queue and rate control. It is sent raw and unencrypted there.
+  */
+-static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
++static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_link_vif *arvif,
+ 					    struct ieee80211_sta *sta,
+ 					    struct ieee80211_hdr *hdr)
+ {
+-	struct ieee80211_vif *vif = ath12k_ahvif_to_vif(ahvif);
++	struct ieee80211_vif *vif = ath12k_ahvif_to_vif(arvif->ahvif);
+ 
+ 	if (!sta || vif->type != NL80211_IFTYPE_AP ||
+ 	    ieee80211_vif_is_mld(vif) ||
+ 	    !ieee80211_is_data_present(hdr->frame_control))
+ 		return false;
+ 
++	/* On an AP with WPA or RSN the firmware holds the data of a station
++	 * that has no keys yet, until it expires.
++	 */
++	if (arvif->rsnie_present || arvif->wpaie_present)
++		return false;
++
+ 	/* The hardware looks the peer up by DA, but @sta is that of addr1 */
+ 	if (!ether_addr_equal(ieee80211_get_DA(hdr), hdr->addr1))
+ 		return false;
+@@ -1009,7 +1015,7 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 
+ 		skb_cb->flags |= ATH12K_SKB_HW_80211_ENCAP;
+ 	} else if ((info_flags & IEEE80211_TX_CTL_INJECTED) &&
+-		   ath12k_wifi7_mac_injected_on_dp(ahvif, sta, hdr)) {
++		   ath12k_wifi7_mac_injected_on_dp(arvif, sta, hdr)) {
+ 		skb_cb->flags |= ATH12K_SKB_INJECTED;
+ 	} else if (ieee80211_is_mgmt(hdr->frame_control) ||
+ 		   ((info_flags & IEEE80211_TX_CTL_INJECTED) && !key)) {
+-- 
+2.56.1
+
