@@ -1,0 +1,33 @@
+From 77d7de2fb7b4e734b404f40ce7f829d346d36419 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 21:27:40 -0500
+Subject: [PATCH 31/32] wifi: ath12k: send injected null frames over WMI
+
+Null frames have no payload. The normal data path hands them to the
+firmware instead of the station's queue. Injected null frames to a station
+of our AP skip that and are queued raw like data, which was never tested.
+Programs use such frames to probe a station and could get no answer.
+
+Send them over WMI, as before injected data was moved to the data path.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ wifi7/hw.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/wifi7/hw.c b/wifi7/hw.c
+index 5450599..7686e11 100644
+--- a/wifi7/hw.c
++++ b/wifi7/hw.c
+@@ -905,7 +905,7 @@ static bool ath12k_wifi7_mac_injected_on_dp(struct ath12k_vif *ahvif,
+ 					    struct ieee80211_hdr *hdr)
+ {
+ 	if (!sta || ahvif->vdev_type != WMI_VDEV_TYPE_AP ||
+-	    !ieee80211_is_data(hdr->frame_control))
++	    !ieee80211_is_data_present(hdr->frame_control))
+ 		return false;
+ 
+ 	/* The hardware looks the peer up by DA, but @sta is that of addr1 */
+-- 
+2.56.1
+
