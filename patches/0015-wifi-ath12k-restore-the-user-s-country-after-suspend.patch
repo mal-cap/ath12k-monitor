@@ -1,0 +1,98 @@
+From ce2c421fbadcc7e8f1e834e5b6dd0b669d32308e Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Mon, 21 Dec 2026 20:35:09 -0500
+Subject: [PATCH 15/16] wifi: ath12k: restore the user's country after suspend
+
+Suspend without WoWLAN powers the firmware down. On resume it starts with
+its default country, and nothing sends it the country the user had set.
+Only ath12k_mac_op_reconfig_complete() sends the country again, and it
+does so only after a firmware crash. mac80211 does not call it at all when
+no interface is up.
+
+The wiphy then goes back to the world domain, where the 5 GHz channels
+don't allow transmitting first. An AP or injection on 5 GHz stops working
+after the first suspend until the user sets the country again.
+
+Send the country from ath12k_core_resume(), once the firmware has
+restarted. That runs with or without interfaces, and before mac80211
+resumes. Do it only when the user has set a country, so a country found by
+the 11d scan is not carried over to a new place. Wait for the firmware's
+answer, because adding an interface reads the regulatory info that the
+answer replaces.
+
+Chips without current_cc_support set the country with another command, but
+none of them supports suspend, so they are left alone.
+
+The gap is in the stock driver. It shows when user country settings are
+allowed.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ core.c | 44 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/core.c b/core.c
+index e83a194..dddfb93 100644
+--- a/core.c
++++ b/core.c
+@@ -200,6 +200,48 @@ int ath12k_core_resume_early(struct ath12k_base *ab)
+ }
+ EXPORT_SYMBOL(ath12k_core_resume_early);
+ 
++/* The firmware was powered down for suspend and has started again with its
++ * default country. Send it the country the user had set.
++ */
++static void ath12k_core_resume_country(struct ath12k_base *ab)
++{
++	struct wmi_set_current_country_arg arg = {};
++	struct ath12k *ar;
++	int ret, i;
++
++	if (!ab->hw_params->current_cc_support)
++		return;
++
++	for (i = 0; i < ab->num_radios; i++) {
++		ar = ab->pdevs[i].ar;
++		if (!ar || !ar->regdom_set_by_user)
++			continue;
++
++		/* Allow fresh updates to wiphy regd */
++		ar->ah->regd_updated = false;
++
++		memcpy(&arg.alpha2, ar->alpha2, sizeof(arg.alpha2));
++		reinit_completion(&ar->regd_update_completed);
++
++		ret = ath12k_wmi_send_set_current_country_cmd(ar, &arg);
++		if (ret) {
++			ath12k_warn(ab, "failed to restore country on resume: %d\n",
++				    ret);
++			complete_all(&ar->regd_update_completed);
++			continue;
++		}
++
++		/* mac80211 resumes next, and adding an interface reads the
++		 * regulatory info that the answer replaces.
++		 */
++		if (!wait_for_completion_timeout(&ar->regd_update_completed,
++						 ATH12K_REG_UPDATE_TIMEOUT_HZ)) {
++			ath12k_warn(ab, "timeout while restoring country on resume\n");
++			complete_all(&ar->regd_update_completed);
++		}
++	}
++}
++
+ int ath12k_core_resume(struct ath12k_base *ab)
+ {
+ 	long time_left;
+@@ -216,6 +258,8 @@ int ath12k_core_resume(struct ath12k_base *ab)
+ 		return -ETIMEDOUT;
+ 	}
+ 
++	ath12k_core_resume_country(ab);
++
+ 	return 0;
+ }
+ EXPORT_SYMBOL(ath12k_core_resume);
+-- 
+2.56.1
+
