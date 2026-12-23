@@ -1,4 +1,4 @@
-From 06da82644c0aecd660341371a374b61462f12f0d Mon Sep 17 00:00:00 2001
+From 6c27fe63c273a07f1f2b14a97576816368c9b590 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
 Subject: [PATCH 26/38] wifi: ath12k: give monitor frames for MLO link

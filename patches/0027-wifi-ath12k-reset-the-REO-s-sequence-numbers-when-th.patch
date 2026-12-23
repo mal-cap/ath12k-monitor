@@ -1,4 +1,4 @@
-From dae6736f6a44a3f4f4274881305f92eca2df8f24 Mon Sep 17 00:00:00 2001
+From 3e231effb2791f13e6ac1ee85645d8879859394d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
 Subject: [PATCH 27/38] wifi: ath12k: reset the REO's sequence numbers when the
@@ -118,7 +118,7 @@ index 0660db0..0173f86 100644
  void ath12k_dp_rx_peer_tid_delete(struct ath12k *ar,
  				  struct ath12k_dp_link_peer *peer, u8 tid);
 diff --git a/mac.c b/mac.c
-index a1cc5f6..6adcfbd 100644
+index 13734f0..44c0b12 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -1467,6 +1467,7 @@ static int ath12k_mac_monitor_start(struct ath12k *ar,

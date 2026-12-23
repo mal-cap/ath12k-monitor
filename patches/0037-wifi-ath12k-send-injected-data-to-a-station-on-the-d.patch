@@ -1,4 +1,4 @@
-From 168ce90ef43ce968107a23b79ffcc57217d79a30 Mon Sep 17 00:00:00 2001
+From 454a386d8f081bad65930bddfbe7daf3c6a5017d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 37/38] wifi: ath12k: send injected data to a station on the
@@ -55,7 +55,7 @@ index 2dd37af..5ddef25 100644
  
  struct ath12k_skb_cb {
 diff --git a/mac.c b/mac.c
-index aaa052a..f0a16bb 100644
+index 9520169..1eefc10 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -1627,14 +1627,11 @@ static void ath12k_mac_set_arvif_ies(struct ath12k_link_vif *arvif,

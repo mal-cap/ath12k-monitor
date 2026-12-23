@@ -1,4 +1,4 @@
-From 5a1d68f912907969ea0dff1a0270d55de3c316e7 Mon Sep 17 00:00:00 2001
+From 2768da2294bcf56f10863b3cacd705b1c060d494 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
 Subject: [PATCH 28/38] wifi: ath12k: give protected management frames from

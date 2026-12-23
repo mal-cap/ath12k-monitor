@@ -1,4 +1,4 @@
-From f4011886286b8851bfedfffede089bdf8c52dac6 Mon Sep 17 00:00:00 2001
+From 95c59399d321d87ba1c5be7ce7ce1bbf29184dc6 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 29/38] wifi: ath12k: hand the PN state over between the REO
@@ -211,7 +211,7 @@ index 3a874db..72165b1 100644
  
  #define BUFFER_ADDR_INFO0_ADDR         GENMASK(31, 0)
 diff --git a/mac.c b/mac.c
-index 6adcfbd..78738d9 100644
+index 44c0b12..f2e04de 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -6119,6 +6119,8 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,

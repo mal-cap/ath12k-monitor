@@ -1,4 +1,4 @@
-From 65a6326862922a1c3f72a6fe3ec080aff271adb8 Mon Sep 17 00:00:00 2001
+From 306209d7ebd664729d6fdfe3a14f0c1a998806b5 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
 Subject: [PATCH 24/38] wifi: ath12k: run the monitor vdev beside other
@@ -26,20 +26,25 @@ and when a channel context is removed, and stop the monitor vdev
 before deleting it when the monitor is removed. A monitor that has its
 own channel context keeps today's behaviour.
 
+A radio can have only one monitor vdev. With several monitors, stay with
+the one that has it, and look for another one when it is removed. Do
+nothing between a firmware crash and the restart of the hardware, as
+mac80211 adds all interfaces again then.
+
 Multi-radio devices are left alone: there the radio is not known until
 the monitor has a channel context, and cfg80211 already lets a monitor
 set a channel on a radio no other interface uses.
 
 Signed-off-by: Malachi <dev@malachi.au>
 ---
- mac.c | 73 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 73 insertions(+)
+ mac.c | 94 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 94 insertions(+)
 
 diff --git a/mac.c b/mac.c
-index 16b70ea..a1cc5f6 100644
+index 16b70ea..13734f0 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -10888,6 +10888,67 @@ unlock:
+@@ -10888,6 +10888,84 @@ unlock:
  	return arvif->ar;
  }
  
@@ -48,8 +53,14 @@ index 16b70ea..a1cc5f6 100644
 +{
 +	struct ieee80211_vif **mon_vif = data;
 +
-+	if (vif->type == NL80211_IFTYPE_MONITOR)
-+		*mon_vif = vif;
++	if (vif->type != NL80211_IFTYPE_MONITOR)
++		return;
++
++	/* Only one can have the vdev, so keep to that one */
++	if (*mon_vif && ath12k_vif_to_ahvif(*mon_vif)->deflink.is_created)
++		return;
++
++	*mon_vif = vif;
 +}
 +
 +/* cfg80211 doesn't let a monitor set a channel on a radio another interface
@@ -69,6 +80,13 @@ index 16b70ea..a1cc5f6 100644
 +	lockdep_assert_wiphy(hw->wiphy);
 +
 +	if (ah->num_radio != 1)
++		return;
++
++	/* After a firmware crash, mac80211 adds the interfaces again. A vdev
++	 * created before that would be left on the list of the radio.
++	 */
++	if (ah->state != ATH12K_HW_STATE_ON &&
++	    ah->state != ATH12K_HW_STATE_RESTARTED)
 +		return;
 +
 +	if (!vif)
@@ -93,6 +111,10 @@ index 16b70ea..a1cc5f6 100644
 +	if (!arvif || arvif->is_started)
 +		return;
 +
++	/* another monitor has the vdev */
++	if (ar->monitor_vdev_created && !arvif->is_created)
++		return;
++
 +	if (!ath12k_mac_assign_vif_to_vdev(hw, arvif, NULL))
 +		return;
 +
@@ -107,7 +129,7 @@ index 16b70ea..a1cc5f6 100644
  void ath12k_mac_monitor_suspend(struct ath12k *ar)
  {
  	ath12k_mac_monitor_stop(ar);
-@@ -10961,6 +11022,9 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+@@ -10961,6 +11039,9 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
  	/* Defer vdev creation until assign_chanctx or hw_scan is initiated as driver
  	 * will not know if this interface is an ML vif at this point.
  	 */
@@ -117,7 +139,7 @@ index 16b70ea..a1cc5f6 100644
  	return 0;
  }
  EXPORT_SYMBOL(ath12k_mac_op_add_interface);
-@@ -11101,6 +11165,9 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+@@ -11101,6 +11182,9 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
  			spin_unlock_bh(&ar->data_lock);
  		}
  
@@ -127,7 +149,18 @@ index 16b70ea..a1cc5f6 100644
  		ath12k_mac_remove_link_interface(hw, arvif);
  		ath12k_mac_unassign_link_vif(arvif);
  	}
-@@ -11303,6 +11370,8 @@ void ath12k_mac_op_remove_chanctx(struct ieee80211_hw *hw,
+@@ -11111,6 +11195,10 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+ 	 */
+ 	for_each_ar(ah, ar, i)
+ 		ath12k_mgmt_over_wmi_tx_drop_queued(ar, vif);
++
++	/* Another monitor can have the vdev now */
++	if (vif->type == NL80211_IFTYPE_MONITOR)
++		ath12k_mac_monitor_update(hw, NULL, false);
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_remove_interface);
+ 
+@@ -11303,6 +11391,8 @@ void ath12k_mac_op_remove_chanctx(struct ieee80211_hw *hw,
  	ar->rx_channel = NULL;
  	spin_unlock_bh(&ar->data_lock);
  	ar->chan_tx_pwr = ATH12K_PDEV_TX_POWER_INVALID;
@@ -136,7 +169,7 @@ index 16b70ea..a1cc5f6 100644
  }
  EXPORT_SYMBOL(ath12k_mac_op_remove_chanctx);
  
-@@ -12011,6 +12080,8 @@ static int ath12k_start_vdev_delay(struct ath12k *ar,
+@@ -12011,6 +12101,8 @@ static int ath12k_start_vdev_delay(struct ath12k *ar,
  
  	arvif->is_started = true;
  
@@ -145,7 +178,7 @@ index 16b70ea..a1cc5f6 100644
  	/* TODO: Setup ps and cts/rts protection */
  	return 0;
  }
-@@ -12493,6 +12564,8 @@ ath12k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
+@@ -12493,6 +12585,8 @@ ath12k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
  
  	arvif->is_started = true;
  

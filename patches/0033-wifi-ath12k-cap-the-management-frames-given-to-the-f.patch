@@ -1,4 +1,4 @@
-From f69cb981a70edb86ecf16f5650e1ad109d5a69c3 Mon Sep 17 00:00:00 2001
+From 62425b35266f4dacd945a0a5b3a46513a4030f9b Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 33/38] wifi: ath12k: cap the management frames given to the
@@ -42,7 +42,7 @@ index 98e6335..65933bd 100644
  /* Pending management packets threshold for dropping probe responses */
  #define ATH12K_PRB_RSP_DROP_THRESHOLD ((ATH12K_TX_MGMT_TARGET_MAX_SUPPORT_WMI * 3) / 4)
 diff --git a/mac.c b/mac.c
-index 2869082..5ef304b 100644
+index fabe172..5152594 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9265,6 +9265,10 @@ static void ath12k_mac_link_txmgmt_cleanup(struct ath12k *ar,

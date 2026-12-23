@@ -1,4 +1,4 @@
-From 8dc6c91fbab3c18c80dc4a8e9dbc2c8cd461ef13 Mon Sep 17 00:00:00 2001
+From 48cde49dca58b31c177c9ee10f5a654d91cfaa60 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 35/38] wifi: ath12k: send other management frames before
@@ -23,7 +23,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 32 insertions(+), 2 deletions(-)
 
 diff --git a/mac.c b/mac.c
-index 3a6e9d0..77eb96f 100644
+index f6519ca..c0a6340 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9617,10 +9617,36 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work

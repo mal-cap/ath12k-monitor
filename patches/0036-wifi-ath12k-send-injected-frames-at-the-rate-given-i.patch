@@ -1,4 +1,4 @@
-From 7fc38ad885210eea97c51f50980632fc0ee6b82f Mon Sep 17 00:00:00 2001
+From 4960b1b24b2483957b37d26141030f0cb0ebc49a Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 36/38] wifi: ath12k: send injected frames at the rate given in
@@ -55,7 +55,7 @@ index 65933bd..2dd37af 100644
  	dma_addr_t paddr;
  	bool is_first_msdu;
 diff --git a/mac.c b/mac.c
-index 77eb96f..aaa052a 100644
+index c0a6340..9520169 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9617,6 +9617,64 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work

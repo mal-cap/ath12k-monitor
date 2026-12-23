@@ -1,4 +1,4 @@
-From 0676b21dc65ce308458236c60762c9ff5645560b Mon Sep 17 00:00:00 2001
+From 1f45ae9d517e2377d0aa32a9d31140772d54f2d5 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 34/38] wifi: ath12k: send the queued management frames in
@@ -36,7 +36,7 @@ Signed-off-by: Malachi <dev@malachi.au>
  2 files changed, 66 insertions(+), 16 deletions(-)
 
 diff --git a/mac.c b/mac.c
-index 5ef304b..3a6e9d0 100644
+index 5152594..f6519ca 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -9343,7 +9343,9 @@ static void ath12k_mgmt_over_wmi_tx_purge(struct ath12k *ar)
@@ -107,7 +107,7 @@ index 5ef304b..3a6e9d0 100644
  
  	return 0;
  }
-@@ -12920,8 +12933,39 @@ int ath12k_mac_op_set_frag_threshold(struct ieee80211_hw *hw,
+@@ -12941,8 +12954,39 @@ int ath12k_mac_op_set_frag_threshold(struct ieee80211_hw *hw,
  }
  EXPORT_SYMBOL(ath12k_mac_op_set_frag_threshold);
  
@@ -147,7 +147,7 @@ index 5ef304b..3a6e9d0 100644
  	long time_left;
  	int ret = 0;
  
-@@ -12935,10 +12979,16 @@ static int ath12k_mac_flush(struct ath12k *ar)
+@@ -12956,10 +13000,16 @@ static int ath12k_mac_flush(struct ath12k *ar)
  		ret = -ETIMEDOUT;
  	}
  
