@@ -1,7 +1,7 @@
-From 81660a44e9e56ab5069a0cba8aa347209abb713a Mon Sep 17 00:00:00 2001
+From f4011886286b8851bfedfffede089bdf8c52dac6 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 22/31] wifi: ath12k: hand the PN state over between the REO
+Subject: [PATCH 29/38] wifi: ath12k: hand the PN state over between the REO
  and the monitor path
 
 On chips without a separate monitor ring, the frames for our own
@@ -211,10 +211,10 @@ index 3a874db..72165b1 100644
  
  #define BUFFER_ADDR_INFO0_ADDR         GENMASK(31, 0)
 diff --git a/mac.c b/mac.c
-index 527da14..76c866e 100644
+index 6adcfbd..78738d9 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -6155,6 +6155,8 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
+@@ -6119,6 +6119,8 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
  	if (peer && peer->dp_peer && cmd == SET_KEY) {
  		peer->dp_peer->keys[key->keyidx] = key;
  		if (key->flags & IEEE80211_KEY_FLAG_PAIRWISE) {
@@ -322,7 +322,7 @@ index f6f6cda..2077897 100644
  				   ath12k_wifi7_dp_mon_is_own_next(dp_pdev,
  								   mon_mpdu,
 diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
-index 7de73ba..79800de 100644
+index 2f061e5..9f1da58 100644
 --- a/wifi7/dp_rx.c
 +++ b/wifi7/dp_rx.c
 @@ -345,6 +345,57 @@ static void ath12k_wifi7_dp_rx_h_csum_offload(struct sk_buff *msdu,

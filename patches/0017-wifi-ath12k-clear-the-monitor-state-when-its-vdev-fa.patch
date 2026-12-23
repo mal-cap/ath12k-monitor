@@ -1,0 +1,130 @@
+From 3d6402dc061c59469a6c188f0a1a9d7aca8cbcfe Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 18:49:00 -0500
+Subject: [PATCH 17/38] wifi: ath12k: clear the monitor state when its vdev
+ fails to stop
+
+ath12k_mac_monitor_stop() returns early if the vdev can't be put down. It
+then leaves monitor_started set and the rings in their monitor setup. The
+callers that remove the interface ignore this and delete the vdev. The
+next monitor gets a new vdev, but ath12k_mac_monitor_start() returns at
+once as the monitor counts as started, so it receives nothing.
+
+An error of the stop request itself or a timeout of the response is
+overwritten by the result of the vdev down command, and isn't returned.
+
+Always clear the state and reset the rings. No caller can do anything
+useful with an error here, so don't return one. Don't wait for the
+response to a stop request that wasn't sent.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 43 ++++++++++++++++++-------------------------
+ 1 file changed, 18 insertions(+), 25 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index d806c7f..3c4e62f 100644
+--- a/mac.c
++++ b/mac.c
+@@ -1411,7 +1411,7 @@ vdev_stop:
+ 	return ret;
+ }
+ 
+-static int ath12k_mac_monitor_vdev_stop(struct ath12k *ar)
++static void ath12k_mac_monitor_vdev_stop(struct ath12k *ar)
+ {
+ 	int ret;
+ 
+@@ -1420,14 +1420,15 @@ static int ath12k_mac_monitor_vdev_stop(struct ath12k *ar)
+ 	reinit_completion(&ar->vdev_setup_done);
+ 
+ 	ret = ath12k_wmi_vdev_stop(ar, ar->monitor_vdev_id);
+-	if (ret)
++	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to request monitor vdev %i stop: %d\n",
+ 			    ar->monitor_vdev_id, ret);
+-
+-	ret = ath12k_mac_vdev_setup_sync(ar);
+-	if (ret)
+-		ath12k_warn(ar->ab, "failed to synchronize monitor vdev %i stop: %d\n",
+-			    ar->monitor_vdev_id, ret);
++	} else {
++		ret = ath12k_mac_vdev_setup_sync(ar);
++		if (ret)
++			ath12k_warn(ar->ab, "failed to synchronize monitor vdev %i stop: %d\n",
++				    ar->monitor_vdev_id, ret);
++	}
+ 
+ 	ret = ath12k_wmi_vdev_down(ar, ar->monitor_vdev_id);
+ 	if (ret)
+@@ -1436,7 +1437,6 @@ static int ath12k_mac_monitor_vdev_stop(struct ath12k *ar)
+ 
+ 	ath12k_dbg(ar->ab, ATH12K_DBG_MAC, "mac monitor vdev %i stopped\n",
+ 		   ar->monitor_vdev_id);
+-	return ret;
+ }
+ 
+ static int ath12k_mac_monitor_vdev_delete(struct ath12k *ar)
+@@ -1521,26 +1521,24 @@ static int ath12k_mac_monitor_start(struct ath12k *ar)
+ 	return 0;
+ }
+ 
+-static int ath12k_mac_monitor_stop(struct ath12k *ar)
++/* The monitor counts as stopped afterwards even if the firmware didn't answer.
++ * Its rings are only reaped while it runs.
++ */
++static void ath12k_mac_monitor_stop(struct ath12k *ar)
+ {
+ 	int ret;
+ 
+ 	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
+ 
+ 	if (!ar->monitor_started)
+-		return 0;
++		return;
+ 
+-	ret = ath12k_mac_monitor_vdev_stop(ar);
+-	if (ret) {
+-		ath12k_warn(ar->ab, "failed to stop monitor vdev: %d\n", ret);
+-		return ret;
+-	}
++	ath12k_mac_monitor_vdev_stop(ar);
+ 
+ 	ar->monitor_started = false;
+ 	ar->num_started_vdevs--;
+ 	ret = ath12k_dp_tx_htt_monitor_mode_ring_config(ar, true);
+ 	ath12k_dbg(ar->ab, ATH12K_DBG_MAC, "mac monitor stopped ret %d\n", ret);
+-	return ret;
+ }
+ 
+ int ath12k_mac_vdev_stop(struct ath12k_link_vif *arvif)
+@@ -11845,8 +11843,8 @@ ath12k_mac_update_vif_chan(struct ath12k *ar,
+ 
+ 	/* Restart the internal monitor vdev on new channel */
+ 	if (!monitor_vif && ar->monitor_vdev_created) {
+-		if (!ath12k_mac_monitor_stop(ar))
+-			ath12k_mac_monitor_start(ar);
++		ath12k_mac_monitor_stop(ar);
++		ath12k_mac_monitor_start(ar);
+ 	}
+ 
+ 	incumbent = &ar->incumbent_signal_interference;
+@@ -12513,13 +12511,8 @@ ath12k_mac_op_unassign_vif_chanctx(struct ieee80211_hw *hw,
+ 
+ 	WARN_ON(!arvif->is_started);
+ 
+-	if (ahvif->vdev_type == WMI_VDEV_TYPE_MONITOR) {
+-		ret = ath12k_mac_monitor_stop(ar);
+-		if (ret)
+-			return;
+-
+-		arvif->is_started = false;
+-	}
++	if (ahvif->vdev_type == WMI_VDEV_TYPE_MONITOR)
++		ath12k_mac_monitor_stop(ar);
+ 
+ 	if (ahvif->vdev_type != WMI_VDEV_TYPE_STA &&
+ 	    ahvif->vdev_type != WMI_VDEV_TYPE_MONITOR) {
+-- 
+2.56.1
+

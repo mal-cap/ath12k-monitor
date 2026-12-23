@@ -1,7 +1,7 @@
-From e361d911060fd12f99718617702dde66c52382f5 Mon Sep 17 00:00:00 2001
+From 5ad511cff81bb33936ba31095d6e37bbc1860647 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 24/31] wifi: ath12k: accept frames that were sent again in
+Subject: [PATCH 31/38] wifi: ath12k: accept frames that were sent again in
  monitor RX
 
 On chips without rxdma1, the monitor path gives the frames for our own
@@ -206,10 +206,10 @@ index 5c58d96..57e3e35 100644
  void ath12k_dp_rx_flush_old_key(struct ath12k_base *ab);
  
 diff --git a/mac.c b/mac.c
-index d800f9c..4c18208 100644
+index 1b3e3e9..2869082 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -6145,7 +6145,7 @@ static void ath12k_mac_pn_key_change(struct ath12k_link_vif *arvif,
+@@ -6109,7 +6109,7 @@ static void ath12k_mac_pn_key_change(struct ath12k_link_vif *arvif,
  							 peer_addr);
  	if (peer && peer->dp_peer) {
  		peer->dp_peer->keys[key->keyidx] = NULL;

@@ -1,7 +1,7 @@
-From fac0ff138fb44f4860eb1d1eabc7e82bc97e873f Mon Sep 17 00:00:00 2001
+From 0676b21dc65ce308458236c60762c9ff5645560b Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 27/31] wifi: ath12k: send the queued management frames in
+Subject: [PATCH 34/38] wifi: ath12k: send the queued management frames in
  flush
 
 The firmware is given at most 32 management frames at a time. A flush
@@ -36,10 +36,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  2 files changed, 66 insertions(+), 16 deletions(-)
 
 diff --git a/mac.c b/mac.c
-index 5f20a5a..b4b6966 100644
+index 5ef304b..3a6e9d0 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -9379,7 +9379,9 @@ static void ath12k_mgmt_over_wmi_tx_purge(struct ath12k *ar)
+@@ -9343,7 +9343,9 @@ static void ath12k_mgmt_over_wmi_tx_purge(struct ath12k *ar)
  		ath12k_mgmt_over_wmi_tx_drop(ar, skb);
  }
  
@@ -50,7 +50,7 @@ index 5f20a5a..b4b6966 100644
  static void ath12k_mgmt_over_wmi_tx_drop_queued(struct ath12k *ar,
  						struct ieee80211_vif *vif)
  {
-@@ -9394,7 +9396,8 @@ static void ath12k_mgmt_over_wmi_tx_drop_queued(struct ath12k *ar,
+@@ -9358,7 +9360,8 @@ static void ath12k_mgmt_over_wmi_tx_drop_queued(struct ath12k *ar,
  
  	spin_lock_irqsave(&q->lock, flags);
  	skb_queue_walk_safe(q, skb, tmp) {
@@ -60,7 +60,7 @@ index 5f20a5a..b4b6966 100644
  			continue;
  
  		__skb_unlink(skb, q);
-@@ -9574,6 +9577,18 @@ static int ath12k_mac_mgmt_frame_fill_elem_data(struct ath12k_link_vif *arvif,
+@@ -9538,6 +9541,18 @@ static int ath12k_mac_mgmt_frame_fill_elem_data(struct ath12k_link_vif *arvif,
  	return ath12k_mac_mgmt_action_frame_fill_elem_data(arvif, skb);
  }
  
@@ -79,7 +79,7 @@ index 5f20a5a..b4b6966 100644
  static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work *work)
  {
  	struct ath12k *ar = container_of(work, struct ath12k, wmi_mgmt_tx_work);
-@@ -9586,12 +9601,8 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+@@ -9550,12 +9565,8 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
  
  	lockdep_assert_wiphy(wiphy);
  
@@ -94,7 +94,7 @@ index 5f20a5a..b4b6966 100644
  	       (skb = skb_dequeue(&ar->wmi_mgmt_tx_queue)) != NULL) {
  		skb_cb = ATH12K_SKB_CB(skb);
  		if (!skb_cb->vif) {
-@@ -9667,9 +9678,11 @@ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
+@@ -9631,9 +9642,11 @@ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
  		return -ENOSPC;
  	}
  
@@ -107,7 +107,7 @@ index 5f20a5a..b4b6966 100644
  
  	return 0;
  }
-@@ -12900,8 +12913,39 @@ int ath12k_mac_op_set_frag_threshold(struct ieee80211_hw *hw,
+@@ -12920,8 +12933,39 @@ int ath12k_mac_op_set_frag_threshold(struct ieee80211_hw *hw,
  }
  EXPORT_SYMBOL(ath12k_mac_op_set_frag_threshold);
  
@@ -147,7 +147,7 @@ index 5f20a5a..b4b6966 100644
  	long time_left;
  	int ret = 0;
  
-@@ -12915,10 +12959,16 @@ static int ath12k_mac_flush(struct ath12k *ar)
+@@ -12935,10 +12979,16 @@ static int ath12k_mac_flush(struct ath12k *ar)
  		ret = -ETIMEDOUT;
  	}
  

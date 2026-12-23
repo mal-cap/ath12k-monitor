@@ -1,7 +1,7 @@
-From 9a620c51f80226f4532de360939ff1ee1368d7bf Mon Sep 17 00:00:00 2001
+From 356a24768f9a65dbd1d578dda34b0c9c1dd053a6 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 23/31] wifi: ath12k: keep frames of the previous key out of
+Subject: [PATCH 30/38] wifi: ath12k: keep frames of the previous key out of
  the PN state
 
 On chips without rxdma1 the driver hands the PN state over between the REO
@@ -289,10 +289,10 @@ index 3a9cf39..5c58d96 100644
  /* The PN from a TKIP, CCMP or GCMP header */
  static inline u64 ath12k_dp_rx_crypto_hdr_to_pn(const u8 *hdr, bool tkip)
 diff --git a/mac.c b/mac.c
-index 76c866e..d800f9c 100644
+index 78738d9..1b3e3e9 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -6059,6 +6059,7 @@ static int ath12k_clear_peer_keys(struct ath12k_link_vif *arvif,
+@@ -6023,6 +6023,7 @@ static int ath12k_clear_peer_keys(struct ath12k_link_vif *arvif,
  		keys[i] = peer->dp_peer->keys[i];
  		peer->dp_peer->keys[i] = NULL;
  	}
@@ -300,7 +300,7 @@ index 76c866e..d800f9c 100644
  
  	spin_unlock_bh(&dp->dp_lock);
  
-@@ -6080,6 +6081,75 @@ static int ath12k_clear_peer_keys(struct ath12k_link_vif *arvif,
+@@ -6044,6 +6045,75 @@ static int ath12k_clear_peer_keys(struct ath12k_link_vif *arvif,
  	return first_errno;
  }
  
@@ -376,7 +376,7 @@ index 76c866e..d800f9c 100644
  static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
  			      struct ath12k_link_vif *arvif,
  			      struct ath12k_link_sta *arsta,
-@@ -6137,6 +6207,8 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
+@@ -6101,6 +6171,8 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
  	else
  		flags = WMI_KEY_GROUP;
  
@@ -385,7 +385,7 @@ index 76c866e..d800f9c 100644
  	ret = ath12k_install_key(arvif, key, cmd, peer_addr, flags);
  	if (ret) {
  		ath12k_warn(ab, "ath12k_install_key failed (%d)\n", ret);
-@@ -6155,8 +6227,6 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
+@@ -6119,8 +6191,6 @@ static int ath12k_mac_set_key(struct ath12k *ar, enum set_key_cmd cmd,
  	if (peer && peer->dp_peer && cmd == SET_KEY) {
  		peer->dp_peer->keys[key->keyidx] = key;
  		if (key->flags & IEEE80211_KEY_FLAG_PAIRWISE) {
@@ -447,7 +447,7 @@ index 2077897..6f1fac6 100644
  								mon_dst_srng);
  	}
 diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
-index 79800de..1d17fd8 100644
+index 9f1da58..66117ea 100644
 --- a/wifi7/dp_rx.c
 +++ b/wifi7/dp_rx.c
 @@ -353,6 +353,11 @@ static void ath12k_wifi7_dp_rx_h_csum_offload(struct sk_buff *msdu,

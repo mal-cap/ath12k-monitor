@@ -1,0 +1,52 @@
+From 0225a1429a7f90306d764ed2f53ccf80e6ef9b6e Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 18:49:00 -0500
+Subject: [PATCH 18/38] wifi: ath12k: return the error when the monitor vdev
+ can't be put up
+
+If the vdev up command fails, ath12k_mac_monitor_vdev_start() stops the
+vdev again and returns the result of that. It is 0 when the stop request
+could be sent, so the monitor is taken for started on a stopped vdev.
+
+Return the first error. Wait for the response to the stop request too, as
+the caller may delete the vdev next.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index 3c4e62f..f8e6829 100644
+--- a/mac.c
++++ b/mac.c
+@@ -1350,7 +1350,7 @@ static int ath12k_mac_monitor_vdev_start(struct ath12k *ar, int vdev_id,
+ 	struct ieee80211_channel *channel;
+ 	struct wmi_vdev_start_req_arg arg = {};
+ 	struct ath12k_wmi_vdev_up_params params = {};
+-	int ret;
++	int ret, err;
+ 
+ 	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
+ 
+@@ -1404,10 +1404,14 @@ static int ath12k_mac_monitor_vdev_start(struct ath12k *ar, int vdev_id,
+ 	return 0;
+ 
+ vdev_stop:
+-	ret = ath12k_wmi_vdev_stop(ar, vdev_id);
+-	if (ret)
++	reinit_completion(&ar->vdev_setup_done);
++
++	err = ath12k_wmi_vdev_stop(ar, vdev_id);
++	if (!err)
++		err = ath12k_mac_vdev_setup_sync(ar);
++	if (err)
+ 		ath12k_warn(ar->ab, "failed to stop monitor vdev %i after start failure: %d\n",
+-			    vdev_id, ret);
++			    vdev_id, err);
+ 	return ret;
+ }
+ 
+-- 
+2.56.1
+

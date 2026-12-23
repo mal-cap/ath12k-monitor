@@ -1,7 +1,7 @@
-From 427a348d525a86e8ac8934d52c4ba96de0dc2003 Mon Sep 17 00:00:00 2001
+From 168ce90ef43ce968107a23b79ffcc57217d79a30 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 30/31] wifi: ath12k: send injected data to a station on the
+Subject: [PATCH 37/38] wifi: ath12k: send injected data to a station on the
  data path
 
 Injected frames all go to the firmware over WMI, one command each. The
@@ -55,10 +55,10 @@ index 2dd37af..5ddef25 100644
  
  struct ath12k_skb_cb {
 diff --git a/mac.c b/mac.c
-index 96c0436..a36afee 100644
+index aaa052a..f0a16bb 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -1663,14 +1663,11 @@ static void ath12k_mac_set_arvif_ies(struct ath12k_link_vif *arvif,
+@@ -1627,14 +1627,11 @@ static void ath12k_mac_set_arvif_ies(struct ath12k_link_vif *arvif,
  	tail = skb_tail_pointer(bcn);
  	rem_len = tail - start;
  

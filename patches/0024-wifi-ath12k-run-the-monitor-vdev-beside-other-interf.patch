@@ -1,7 +1,7 @@
-From 4119f13ba822126cc9f1f19218bbd19eb622fc53 Mon Sep 17 00:00:00 2001
+From 65a6326862922a1c3f72a6fe3ec080aff271adb8 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 17/31] wifi: ath12k: run the monitor vdev beside other
+Subject: [PATCH 24/38] wifi: ath12k: run the monitor vdev beside other
  interfaces
 
 cfg80211 only lets a monitor interface set a channel when no other
@@ -36,10 +36,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 73 insertions(+)
 
 diff --git a/mac.c b/mac.c
-index d806c7f..e26da02 100644
+index 16b70ea..a1cc5f6 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -10925,6 +10925,67 @@ unlock:
+@@ -10888,6 +10888,67 @@ unlock:
  	return arvif->ar;
  }
  
@@ -99,15 +99,15 @@ index d806c7f..e26da02 100644
 +	if (restart)
 +		ath12k_mac_monitor_stop(ar);
 +
-+	ret = ath12k_mac_monitor_start(ar);
++	ret = ath12k_mac_monitor_start(ar, arg.chanctx_conf);
 +	if (ret)
 +		ath12k_warn(ar->ab, "failed to start monitor vdev: %d\n", ret);
 +}
 +
- int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
- 				struct ieee80211_vif *vif)
+ void ath12k_mac_monitor_suspend(struct ath12k *ar)
  {
-@@ -10971,6 +11032,9 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 	ath12k_mac_monitor_stop(ar);
+@@ -10961,6 +11022,9 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
  	/* Defer vdev creation until assign_chanctx or hw_scan is initiated as driver
  	 * will not know if this interface is an ML vif at this point.
  	 */
@@ -117,7 +117,7 @@ index d806c7f..e26da02 100644
  	return 0;
  }
  EXPORT_SYMBOL(ath12k_mac_op_add_interface);
-@@ -11110,6 +11174,9 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+@@ -11101,6 +11165,9 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
  			spin_unlock_bh(&ar->data_lock);
  		}
  
@@ -127,7 +127,7 @@ index d806c7f..e26da02 100644
  		ath12k_mac_remove_link_interface(hw, arvif);
  		ath12k_mac_unassign_link_vif(arvif);
  	}
-@@ -11312,6 +11379,8 @@ void ath12k_mac_op_remove_chanctx(struct ieee80211_hw *hw,
+@@ -11303,6 +11370,8 @@ void ath12k_mac_op_remove_chanctx(struct ieee80211_hw *hw,
  	ar->rx_channel = NULL;
  	spin_unlock_bh(&ar->data_lock);
  	ar->chan_tx_pwr = ATH12K_PDEV_TX_POWER_INVALID;
@@ -136,7 +136,7 @@ index d806c7f..e26da02 100644
  }
  EXPORT_SYMBOL(ath12k_mac_op_remove_chanctx);
  
-@@ -11989,6 +12058,8 @@ static int ath12k_start_vdev_delay(struct ath12k *ar,
+@@ -12011,6 +12080,8 @@ static int ath12k_start_vdev_delay(struct ath12k *ar,
  
  	arvif->is_started = true;
  
@@ -145,7 +145,7 @@ index d806c7f..e26da02 100644
  	/* TODO: Setup ps and cts/rts protection */
  	return 0;
  }
-@@ -12470,6 +12541,8 @@ ath12k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
+@@ -12493,6 +12564,8 @@ ath12k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
  
  	arvif->is_started = true;
  

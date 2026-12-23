@@ -1,7 +1,7 @@
-From 0bff180c534657e1d0b9e82e954afae842e48762 Mon Sep 17 00:00:00 2001
+From 7fc38ad885210eea97c51f50980632fc0ee6b82f Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 29/31] wifi: ath12k: send injected frames at the rate given in
+Subject: [PATCH 36/38] wifi: ath12k: send injected frames at the rate given in
  radiotap
 
 Injected frames go to the firmware over WMI management tx, which sends
@@ -55,10 +55,10 @@ index 65933bd..2dd37af 100644
  	dma_addr_t paddr;
  	bool is_first_msdu;
 diff --git a/mac.c b/mac.c
-index 86ff35e..96c0436 100644
+index 77eb96f..aaa052a 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -9653,6 +9653,64 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+@@ -9617,6 +9617,64 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
  	}
  }
  
@@ -124,10 +124,10 @@ index 86ff35e..96c0436 100644
   * injected one.
   */
 diff --git a/mac.h b/mac.h
-index ae44ebf..466203a 100644
+index 6f9cc8f..ede7a55 100644
 --- a/mac.h
 +++ b/mac.h
-@@ -333,6 +333,8 @@ int ath12k_mac_op_get_txpower(struct ieee80211_hw *hw,
+@@ -335,6 +335,8 @@ int ath12k_mac_op_get_txpower(struct ieee80211_hw *hw,
  			      struct ieee80211_vif *vif,
  			      unsigned int link_id,
  			      int *dbm);

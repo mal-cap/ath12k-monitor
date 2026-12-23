@@ -1,0 +1,123 @@
+From ebed42dc5a28bcca3d24d6cf53b0919e743fb29d Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 18:49:00 -0500
+Subject: [PATCH 20/38] wifi: ath12k: reset all rings at a monitor stop even if
+ one fails
+
+On chips without rxdma1 a monitor stop restores the filter of the RX
+buffer rings and then turns the monitor status rings off. An error of the
+first step skips the second. The status ring is only reaped while the
+monitor runs, so it runs dry under load, and the firmware stops receiving
+or asserts. The stop isn't repeated.
+
+Go on after an error, and return the first one.
+
+The functions that set the filter of the buffer rings return only the
+result of the last ring. Return the first error there as well.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp_htt.c      | 18 ++++++++++--------
+ wifi7/dp_rx.c | 12 ++++++++----
+ 2 files changed, 18 insertions(+), 12 deletions(-)
+
+diff --git a/dp_htt.c b/dp_htt.c
+index 3c59d6b..58608c6 100644
+--- a/dp_htt.c
++++ b/dp_htt.c
+@@ -1194,7 +1194,7 @@ int ath12k_dp_tx_htt_rx_monitor_mode_ring_config(struct ath12k *ar, bool reset)
+ 	struct ath12k_base *ab = ar->ab;
+ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
+ 	struct htt_rx_ring_tlv_filter tlv_filter = {};
+-	int ret, ring_id, i;
++	int ret, reset_ret = 0, ring_id, i;
+ 
+ 	tlv_filter.offset_valid = false;
+ 
+@@ -1270,12 +1270,11 @@ int ath12k_dp_tx_htt_rx_monitor_mode_ring_config(struct ath12k *ar, bool reset)
+ 			}
+ 		}
+ 	} else {
+-		ret = ab->hw_params->hw_ops->rxdma_ring_sel_config(ab);
+-		if (ret) {
++		/* Reset the other rings too if one fails */
++		reset_ret = ab->hw_params->hw_ops->rxdma_ring_sel_config(ab);
++		if (reset_ret)
+ 			ath12k_err(ab, "failed to restore rx buf filter %d\n",
+-				   ret);
+-			return ret;
+-		}
++				   reset_ret);
+ 	}
+ 
+ 	for (i = 0; i < ab->hw_params->num_rxdma_per_pdev; i++) {
+@@ -1301,11 +1300,14 @@ int ath12k_dp_tx_htt_rx_monitor_mode_ring_config(struct ath12k *ar, bool reset)
+ 			ath12k_err(ab,
+ 				   "failed to setup filter for mon status buf %d\n",
+ 				   ret);
+-			return ret;
++			if (!reset)
++				return ret;
++			if (!reset_ret)
++				reset_ret = ret;
+ 		}
+ 	}
+ 
+-	return 0;
++	return reset_ret;
+ }
+ 
+ int ath12k_dp_tx_htt_tx_filter_setup(struct ath12k_base *ab, u32 ring_id,
+diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
+index 95d87dd..5ff7c54 100644
+--- a/wifi7/dp_rx.c
++++ b/wifi7/dp_rx.c
+@@ -2146,7 +2146,7 @@ int ath12k_dp_rxdma_ring_sel_config_wcn7850(struct ath12k_base *ab)
+ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
+ 	struct htt_rx_ring_tlv_filter tlv_filter = {};
+ 	u32 ring_id;
+-	int ret = 0;
++	int ret = 0, err;
+ 	u32 hal_rx_desc_sz = ab->hal.hal_desc_sz;
+ 	int i;
+ 
+@@ -2174,10 +2174,12 @@ int ath12k_dp_rxdma_ring_sel_config_wcn7850(struct ath12k_base *ab)
+ 
+ 	for (i = 0; i < ab->hw_params->num_rxdma_per_pdev; i++) {
+ 		ring_id = dp->rx_mac_buf_ring[i].ring_id;
+-		ret = ath12k_dp_tx_htt_rx_filter_setup(ab, ring_id, i,
++		err = ath12k_dp_tx_htt_rx_filter_setup(ab, ring_id, i,
+ 						       HAL_RXDMA_BUF,
+ 						       DP_RXDMA_REFILL_RING_SIZE,
+ 						       &tlv_filter);
++		if (err && !ret)
++			ret = err;
+ 	}
+ 
+ 	return ret;
+@@ -2188,7 +2190,7 @@ int ath12k_dp_rxdma_ring_sel_config_qcc2072(struct ath12k_base *ab)
+ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
+ 	struct htt_rx_ring_tlv_filter tlv_filter = {};
+ 	u32 ring_id;
+-	int ret = 0;
++	int ret = 0, err;
+ 	u32 hal_rx_desc_sz = ab->hal.hal_desc_sz;
+ 	int i;
+ 
+@@ -2217,10 +2219,12 @@ int ath12k_dp_rxdma_ring_sel_config_qcc2072(struct ath12k_base *ab)
+ 
+ 	for (i = 0; i < ab->hw_params->num_rxdma_per_pdev; i++) {
+ 		ring_id = dp->rx_mac_buf_ring[i].ring_id;
+-		ret = ath12k_dp_tx_htt_rx_filter_setup(ab, ring_id, i,
++		err = ath12k_dp_tx_htt_rx_filter_setup(ab, ring_id, i,
+ 						       HAL_RXDMA_BUF,
+ 						       DP_RXDMA_REFILL_RING_SIZE,
+ 						       &tlv_filter);
++		if (err && !ret)
++			ret = err;
+ 	}
+ 
+ 	return ret;
+-- 
+2.56.1
+

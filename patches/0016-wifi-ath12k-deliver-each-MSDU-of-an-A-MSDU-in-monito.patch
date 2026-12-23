@@ -1,7 +1,7 @@
 From 58f526ca905edb346c20633773bc4ea535bff886 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 16/31] wifi: ath12k: deliver each MSDU of an A-MSDU in monitor
+Subject: [PATCH 16/38] wifi: ath12k: deliver each MSDU of an A-MSDU in monitor
  RX
 
 On chips without rxdma1, the monitor gets an A-MSDU as one frame. The merge

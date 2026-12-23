@@ -1,7 +1,7 @@
-From 685cda2937c2c4bedb4f1b7a731eab4d2fa11dcf Mon Sep 17 00:00:00 2001
+From dae6736f6a44a3f4f4274881305f92eca2df8f24 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 20/31] wifi: ath12k: reset the REO's sequence numbers when the
+Subject: [PATCH 27/38] wifi: ath12k: reset the REO's sequence numbers when the
  monitor stops
 
 On chips without rxdma1, the monitor takes the frames for our own
@@ -25,11 +25,11 @@ Signed-off-by: Malachi <dev@malachi.au>
  dp.h          |  8 ++++++++
  dp_rx.c       | 37 +++++++++++++++++++++++++++++++++++++
  dp_rx.h       |  1 +
- mac.c         |  1 +
+ mac.c         |  2 ++
  wifi7/dp.c    |  1 +
  wifi7/dp_rx.c | 21 +++++++++++++++++++++
  wifi7/dp_rx.h |  2 ++
- 7 files changed, 71 insertions(+)
+ 7 files changed, 72 insertions(+)
 
 diff --git a/dp.h b/dp.h
 index 842d8cd..7f1c954 100644
@@ -118,17 +118,25 @@ index 0660db0..0173f86 100644
  void ath12k_dp_rx_peer_tid_delete(struct ath12k *ar,
  				  struct ath12k_dp_link_peer *peer, u8 tid);
 diff --git a/mac.c b/mac.c
-index e26da02..527da14 100644
+index a1cc5f6..6adcfbd 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -1538,6 +1538,7 @@ static int ath12k_mac_monitor_stop(struct ath12k *ar)
+@@ -1467,6 +1467,7 @@ static int ath12k_mac_monitor_start(struct ath12k *ar,
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "fail to set monitor filter: %d\n", ret);
+ 		ath12k_mac_monitor_vdev_stop(ar);
++		ath12k_dp_rx_reset_seq(ar->ab);
+ 		ath12k_dp_tx_htt_monitor_mode_ring_config(ar, true);
+ 		return ret;
+ 	}
+@@ -1502,6 +1503,7 @@ static void ath12k_mac_monitor_stop(struct ath12k *ar)
  
  	ar->monitor_started = false;
  	ar->num_started_vdevs--;
 +	ath12k_dp_rx_reset_seq(ar->ab);
  	ret = ath12k_dp_tx_htt_monitor_mode_ring_config(ar, true);
  	ath12k_dbg(ar->ab, ATH12K_DBG_MAC, "mac monitor stopped ret %d\n", ret);
- 	return ret;
+ }
 diff --git a/wifi7/dp.c b/wifi7/dp.c
 index 397da01..b6f4f7d 100644
 --- a/wifi7/dp.c
@@ -142,7 +150,7 @@ index 397da01..b6f4f7d 100644
  	.peer_rx_tid_qref_setup = ath12k_wifi7_peer_rx_tid_qref_setup,
  	.peer_rx_tid_qref_reset = ath12k_wifi7_peer_rx_tid_qref_reset,
 diff --git a/wifi7/dp_rx.c b/wifi7/dp_rx.c
-index 95d87dd..7de73ba 100644
+index 5ff7c54..2f061e5 100644
 --- a/wifi7/dp_rx.c
 +++ b/wifi7/dp_rx.c
 @@ -221,6 +221,27 @@ int ath12k_wifi7_peer_rx_tid_reo_update(struct ath12k_dp *dp,

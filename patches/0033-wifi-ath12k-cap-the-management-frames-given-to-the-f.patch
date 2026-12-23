@@ -1,7 +1,7 @@
-From 59ba5aa7feef3dbcca7c3c4b30546e89cfcd1c5d Mon Sep 17 00:00:00 2001
+From f69cb981a70edb86ecf16f5650e1ad109d5a69c3 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 26/31] wifi: ath12k: cap the management frames given to the
+Subject: [PATCH 33/38] wifi: ath12k: cap the management frames given to the
  firmware at once
 
 The host queues up to ATH12K_TX_MGMT_NUM_PENDING_MAX (512) management
@@ -42,10 +42,10 @@ index 98e6335..65933bd 100644
  /* Pending management packets threshold for dropping probe responses */
  #define ATH12K_PRB_RSP_DROP_THRESHOLD ((ATH12K_TX_MGMT_TARGET_MAX_SUPPORT_WMI * 3) / 4)
 diff --git a/mac.c b/mac.c
-index 4c18208..5f20a5a 100644
+index 2869082..5ef304b 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -9301,6 +9301,10 @@ static void ath12k_mac_link_txmgmt_cleanup(struct ath12k *ar,
+@@ -9265,6 +9265,10 @@ static void ath12k_mac_link_txmgmt_cleanup(struct ath12k *ar,
  		if (skb_cb->vif == vif && skb_cb->link_id == link_id)
  			ath12k_mac_tx_mgmt_free(ar, buf_id);
  	}
@@ -56,7 +56,7 @@ index 4c18208..5f20a5a 100644
  }
  
  static int ath12k_mac_mgmt_tx_wmi(struct ath12k *ar, struct ath12k_link_vif *arvif,
-@@ -9582,7 +9586,13 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+@@ -9546,7 +9550,13 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
  
  	lockdep_assert_wiphy(wiphy);
  

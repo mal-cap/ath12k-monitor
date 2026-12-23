@@ -1,0 +1,150 @@
+From d3b78890f66424afa12c344852121d5be8ebcb04 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 18:49:00 -0500
+Subject: [PATCH 22/38] wifi: ath12k: restart the monitor on the new channel
+ after a switch
+
+When an interface switches its channel, the driver restarts the monitor
+vdev beside it. ath12k_mac_monitor_start() takes the channel from any
+context that mac80211 lists.
+
+If no other context can be added for the switch, mac80211 replaces the
+old one (CHANCTX_SWMODE_SWAP_CONTEXTS). It lists the new context only
+after the driver has switched, and frees the old one without telling the
+driver. The monitor then starts on the channel that was just left and
+stays there. On WCN7850 this happens to an AP that leaves a DFS channel,
+as two channels can't be combined with radar detection.
+
+Pass the context to ath12k_mac_monitor_start(). If contexts are being
+replaced and the one that mac80211 lists is being left, take the new one.
+In the other mode the old context can stay in use, also by the monitor
+itself.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 63 ++++++++++++++++++++++++++++++++++++++++-------------------
+ 1 file changed, 43 insertions(+), 20 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index d5758c1..48185cc 100644
+--- a/mac.c
++++ b/mac.c
+@@ -1443,9 +1443,9 @@ static void ath12k_mac_monitor_vdev_stop(struct ath12k *ar)
+ 		   ar->monitor_vdev_id);
+ }
+ 
+-static int ath12k_mac_monitor_start(struct ath12k *ar)
++static int ath12k_mac_monitor_start(struct ath12k *ar,
++				    struct ieee80211_chanctx_conf *ctx)
+ {
+-	struct ath12k_mac_get_any_chanctx_conf_arg arg;
+ 	int ret;
+ 
+ 	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
+@@ -1457,16 +1457,7 @@ static int ath12k_mac_monitor_start(struct ath12k *ar)
+ 	if (!ar->monitor_vdev_created)
+ 		return -ENODEV;
+ 
+-	arg.ar = ar;
+-	arg.chanctx_conf = NULL;
+-	ieee80211_iter_chan_contexts_atomic(ath12k_ar_to_hw(ar),
+-					    ath12k_mac_get_any_chanctx_conf_iter,
+-					    &arg);
+-	if (!arg.chanctx_conf)
+-		return 0;
+-
+-	ret = ath12k_mac_monitor_vdev_start(ar, ar->monitor_vdev_id,
+-					    &arg.chanctx_conf->def);
++	ret = ath12k_mac_monitor_vdev_start(ar, ar->monitor_vdev_id, &ctx->def);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to start monitor vdev: %d\n", ret);
+ 		return ret;
+@@ -11698,10 +11689,43 @@ static int ath12k_mac_update_peer_puncturing_width(struct ath12k *ar,
+ 	return ret;
+ }
+ 
++static void
++ath12k_mac_monitor_switch(struct ath12k *ar,
++			  struct ieee80211_vif_chanctx_switch *vifs, int n_vifs,
++			  bool swap)
++{
++	struct ath12k_mac_get_any_chanctx_conf_arg arg = { .ar = ar };
++	struct ieee80211_chanctx_conf *ctx;
++	int i;
++
++	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
++
++	ath12k_mac_monitor_stop(ar);
++
++	ieee80211_iter_chan_contexts_atomic(ath12k_ar_to_hw(ar),
++					    ath12k_mac_get_any_chanctx_conf_iter,
++					    &arg);
++	ctx = arg.chanctx_conf;
++	if (!ctx)
++		return;
++
++	/* When mac80211 replaces a context, it still lists the old one here
++	 * and not the new one.
++	 */
++	for (i = 0; swap && i < n_vifs; i++) {
++		if (vifs[i].old_ctx == ctx) {
++			ctx = vifs[i].new_ctx;
++			break;
++		}
++	}
++
++	ath12k_mac_monitor_start(ar, ctx);
++}
++
+ static void
+ ath12k_mac_update_vif_chan(struct ath12k *ar,
+ 			   struct ieee80211_vif_chanctx_switch *vifs,
+-			   int n_vifs)
++			   int n_vifs, bool swap)
+ {
+ 	struct ath12k_incumbent_signal_interference *incumbent;
+ 	struct ath12k_wmi_vdev_up_params params = {};
+@@ -11817,10 +11841,8 @@ ath12k_mac_update_vif_chan(struct ath12k *ar,
+ 	}
+ 
+ 	/* Restart the internal monitor vdev on new channel */
+-	if (!monitor_vif && ar->monitor_vdev_created) {
+-		ath12k_mac_monitor_stop(ar);
+-		ath12k_mac_monitor_start(ar);
+-	}
++	if (!monitor_vif && ar->monitor_vdev_created)
++		ath12k_mac_monitor_switch(ar, vifs, n_vifs, swap);
+ 
+ 	incumbent = &ar->incumbent_signal_interference;
+ 	spin_lock_bh(&ar->data_lock);
+@@ -11884,7 +11906,7 @@ ath12k_mac_update_active_vif_chan(struct ath12k *ar,
+ 						   ath12k_mac_change_chanctx_fill_iter,
+ 						   &arg);
+ 
+-	ath12k_mac_update_vif_chan(ar, arg.vifs, arg.n_vifs);
++	ath12k_mac_update_vif_chan(ar, arg.vifs, arg.n_vifs, false);
+ 
+ 	kfree(arg.vifs);
+ }
+@@ -12423,7 +12445,7 @@ ath12k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
+ 	}
+ 
+ 	if (ahvif->vdev_type == WMI_VDEV_TYPE_MONITOR) {
+-		ret = ath12k_mac_monitor_start(ar);
++		ret = ath12k_mac_monitor_start(ar, ctx);
+ 		if (ret) {
+ 			ath12k_mac_remove_link_interface(hw, arvif);
+ 			ath12k_mac_unassign_link_vif(arvif);
+@@ -12598,7 +12620,8 @@ ath12k_mac_op_switch_vif_chanctx(struct ieee80211_hw *hw,
+ 		ath12k_dbg(group_ar->ab, ATH12K_DBG_MAC,
+ 			   "mac chanctx switch n_vifs %d mode %d\n",
+ 			   count, mode);
+-		ath12k_mac_update_vif_chan(group_ar, group_vifs, count);
++		ath12k_mac_update_vif_chan(group_ar, group_vifs, count,
++					   mode == CHANCTX_SWMODE_SWAP_CONTEXTS);
+ 	}
+ 	return 0;
+ }
+-- 
+2.56.1
+

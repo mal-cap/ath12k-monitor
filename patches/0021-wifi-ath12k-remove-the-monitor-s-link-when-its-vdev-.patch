@@ -1,0 +1,117 @@
+From 2c4ffa7389dd59766ac5d478f3875bce09760ced Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 18:49:00 -0500
+Subject: [PATCH 21/38] wifi: ath12k: remove the monitor's link when its vdev
+ fails to start
+
+When a monitor gets a channel and the firmware refuses to start its vdev,
+ath12k_mac_op_assign_vif_chanctx() deletes the vdev and gives its ID
+back. The link of the interface still says that the vdev exists, and
+stays on the list of the radio.
+
+If the monitor gets a channel again, the driver sends a start command for
+vdev ID -1. If another interface is added, it can get the ID that was
+given back. Removing the monitor then deletes the vdev of that interface.
+
+Remove the link the way ath12k_mac_op_remove_interface() does, so that
+the next channel starts with a new vdev. Also refuse to start a monitor
+vdev that doesn't exist, and forget it if the firmware doesn't answer the
+delete command. Its ID stays in use then.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 52 +++++++++++-----------------------------------------
+ 1 file changed, 11 insertions(+), 41 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index 501ad9c..d5758c1 100644
+--- a/mac.c
++++ b/mac.c
+@@ -1443,42 +1443,6 @@ static void ath12k_mac_monitor_vdev_stop(struct ath12k *ar)
+ 		   ar->monitor_vdev_id);
+ }
+ 
+-static int ath12k_mac_monitor_vdev_delete(struct ath12k *ar)
+-{
+-	int ret;
+-	unsigned long time_left;
+-
+-	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
+-
+-	if (!ar->monitor_vdev_created)
+-		return 0;
+-
+-	reinit_completion(&ar->vdev_delete_done);
+-
+-	ret = ath12k_wmi_vdev_delete(ar, ar->monitor_vdev_id);
+-	if (ret) {
+-		ath12k_warn(ar->ab, "failed to request wmi monitor vdev %i removal: %d\n",
+-			    ar->monitor_vdev_id, ret);
+-		return ret;
+-	}
+-
+-	time_left = wait_for_completion_timeout(&ar->vdev_delete_done,
+-						ATH12K_VDEV_DELETE_TIMEOUT_HZ);
+-	if (time_left == 0) {
+-		ath12k_warn(ar->ab, "Timeout in receiving vdev delete response\n");
+-	} else {
+-		ar->allocated_vdev_map &= ~(1LL << ar->monitor_vdev_id);
+-		ar->ab->free_vdev_map |= 1LL << (ar->monitor_vdev_id);
+-		ath12k_dbg(ar->ab, ATH12K_DBG_MAC, "mac monitor vdev %d deleted\n",
+-			   ar->monitor_vdev_id);
+-		ar->num_created_vdevs--;
+-		ar->monitor_vdev_id = -1;
+-		ar->monitor_vdev_created = false;
+-	}
+-
+-	return ret;
+-}
+-
+ static int ath12k_mac_monitor_start(struct ath12k *ar)
+ {
+ 	struct ath12k_mac_get_any_chanctx_conf_arg arg;
+@@ -1489,6 +1453,10 @@ static int ath12k_mac_monitor_start(struct ath12k *ar)
+ 	if (ar->monitor_started)
+ 		return 0;
+ 
++	/* A firmware crash takes the vdev away before the interface is told */
++	if (!ar->monitor_vdev_created)
++		return -ENODEV;
++
+ 	arg.ar = ar;
+ 	arg.chanctx_conf = NULL;
+ 	ieee80211_iter_chan_contexts_atomic(ath12k_ar_to_hw(ar),
+@@ -11035,15 +11003,16 @@ static int ath12k_mac_vdev_delete(struct ath12k *ar, struct ath12k_link_vif *arv
+ 	ar->allocated_vdev_map &= ~(1LL << arvif->vdev_id);
+ 	ar->num_created_vdevs--;
+ 
++	ath12k_dbg(ab, ATH12K_DBG_MAC, "vdev %pM deleted, vdev_id %d\n",
++		   vif->addr, arvif->vdev_id);
++
++err_vdev_del:
++	/* The link goes away in any case, so don't keep its monitor vdev */
+ 	if (ahvif->vdev_type == WMI_VDEV_TYPE_MONITOR) {
+ 		ar->monitor_vdev_id = -1;
+ 		ar->monitor_vdev_created = false;
+ 	}
+ 
+-	ath12k_dbg(ab, ATH12K_DBG_MAC, "vdev %pM deleted, vdev_id %d\n",
+-		   vif->addr, arvif->vdev_id);
+-
+-err_vdev_del:
+ 	spin_lock_bh(&ar->data_lock);
+ 	list_del(&arvif->list);
+ 	spin_unlock_bh(&ar->data_lock);
+@@ -12456,7 +12425,8 @@ ath12k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
+ 	if (ahvif->vdev_type == WMI_VDEV_TYPE_MONITOR) {
+ 		ret = ath12k_mac_monitor_start(ar);
+ 		if (ret) {
+-			ath12k_mac_monitor_vdev_delete(ar);
++			ath12k_mac_remove_link_interface(hw, arvif);
++			ath12k_mac_unassign_link_vif(arvif);
+ 			goto out;
+ 		}
+ 
+-- 
+2.56.1
+

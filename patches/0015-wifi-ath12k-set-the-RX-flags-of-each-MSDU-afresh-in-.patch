@@ -1,7 +1,7 @@
 From f96d194915b7c8809d228d65fbe9f2edd153cb6d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 15/31] wifi: ath12k: set the RX flags of each MSDU afresh in
+Subject: [PATCH 15/38] wifi: ath12k: set the RX flags of each MSDU afresh in
  monitor RX
 
 The monitor path delivers the MSDUs of an A-MSDU one by one with the same

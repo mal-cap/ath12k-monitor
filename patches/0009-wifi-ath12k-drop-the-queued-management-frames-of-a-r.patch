@@ -1,7 +1,7 @@
 From 47cd3ef3472989530da2bf09169c6e7cd8ed5921 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:07:13 -0500
-Subject: [PATCH 09/31] wifi: ath12k: drop the queued management frames of a
+Subject: [PATCH 09/38] wifi: ath12k: drop the queued management frames of a
  removed interface
 
 Management frames wait in a queue on the host until a work item gives them

@@ -1,7 +1,7 @@
 From 8329c8321ef1f36f97ff2096bab020824619951d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:35:44 -0500
-Subject: [PATCH 08/31] wifi: ath12k: check the buffer lengths of each MSDU in
+Subject: [PATCH 08/38] wifi: ath12k: check the buffer lengths of each MSDU in
  monitor RX
 
 On chips without rxdma1 the monitor path works out how much of each RX
