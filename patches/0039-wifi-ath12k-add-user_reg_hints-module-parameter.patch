@@ -1,4 +1,4 @@
-From e498babb870d516eb08cfaaf950bbf7346601148 Mon Sep 17 00:00:00 2001
+From 6e1f8590f8d8b1be34da60646bfee5964a53b9f6 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 39/39] wifi: ath12k: add user_reg_hints module parameter

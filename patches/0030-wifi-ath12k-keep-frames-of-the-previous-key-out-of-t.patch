@@ -1,4 +1,4 @@
-From ff0ccdf21ce3f53052a28ce7fde68948575b7505 Mon Sep 17 00:00:00 2001
+From 5d74692fe75893d3539c7a43ba3e32e1aeaaae5d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 30/39] wifi: ath12k: keep frames of the previous key out of
@@ -289,7 +289,7 @@ index 71d3925..c63534c 100644
  /* The PN from a TKIP, CCMP or GCMP header */
  static inline u64 ath12k_dp_rx_crypto_hdr_to_pn(const u8 *hdr, bool tkip)
 diff --git a/mac.c b/mac.c
-index cded8ef..d2f538f 100644
+index 777ec0b..2ffa4c5 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -6023,6 +6023,7 @@ static int ath12k_clear_peer_keys(struct ath12k_link_vif *arvif,

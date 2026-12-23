@@ -1,4 +1,4 @@
-From ba59ef3d0b614a8e6db135d5cfd1a9619c9b4b63 Mon Sep 17 00:00:00 2001
+From 7b33a01efa9053cb2bb111ac1dd6b34bcfd52c52 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 18:49:00 -0500
 Subject: [PATCH 20/39] wifi: ath12k: reset all rings at a monitor stop even if

@@ -1,4 +1,4 @@
-From ca0fe23a36090561ffd305b1a31525d49607669e Mon Sep 17 00:00:00 2001
+From 9afdf7f4dac92ffdecd844c69d7b1ac78c7c3706 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 31/39] wifi: ath12k: accept frames that were sent again in
@@ -206,7 +206,7 @@ index c63534c..aa9bba2 100644
  void ath12k_dp_rx_flush_old_key(struct ath12k_base *ab);
  
 diff --git a/mac.c b/mac.c
-index d2f538f..98e46df 100644
+index 2ffa4c5..c04b0e9 100644
 --- a/mac.c
 +++ b/mac.c
 @@ -6109,7 +6109,7 @@ static void ath12k_mac_pn_key_change(struct ath12k_link_vif *arvif,
