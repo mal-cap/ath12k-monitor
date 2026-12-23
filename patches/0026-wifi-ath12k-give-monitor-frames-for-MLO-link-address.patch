@@ -1,7 +1,7 @@
-From a5336cf53b63cce45383553587be226e6be6187e Mon Sep 17 00:00:00 2001
+From 83513ff44a7c8aeda5c8c49a366f44ba691430d0 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 19/32] wifi: ath12k: give monitor frames for MLO link
+Subject: [PATCH 26/39] wifi: ath12k: give monitor frames for MLO link
  addresses to our interfaces
 
 A station can't join an MLO network while a monitor runs. The monitor path

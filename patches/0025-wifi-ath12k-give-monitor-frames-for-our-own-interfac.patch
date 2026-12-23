@@ -1,7 +1,7 @@
-From b0b5b8932c14d4991ff012c1cd3974866cdb4e12 Mon Sep 17 00:00:00 2001
+From ae86ca9d9f35d4abe7c41e8542ecf702bdbec902 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 18/32] wifi: ath12k: give monitor frames for our own
+Subject: [PATCH 25/39] wifi: ath12k: give monitor frames for our own
  interfaces to them too
 
 On chips without a separate monitor ring (rxdma1_enable false, e.g.

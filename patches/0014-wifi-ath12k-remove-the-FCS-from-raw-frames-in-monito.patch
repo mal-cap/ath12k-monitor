@@ -1,7 +1,7 @@
 From caa861e1a36e702986f2e72908dde9c5c2a725bf Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 14/32] wifi: ath12k: remove the FCS from raw frames in monitor
+Subject: [PATCH 14/39] wifi: ath12k: remove the FCS from raw frames in monitor
  RX
 
 The hardware delivers management frames raw, with the FCS at the end.

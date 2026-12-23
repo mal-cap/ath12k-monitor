@@ -1,7 +1,7 @@
 From c1a9313ca506836bfeaf40b763d4801a16d43540 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:34:52 -0500
-Subject: [PATCH 06/32] wifi: ath12k: remove the monitor vdev when the hardware
+Subject: [PATCH 06/39] wifi: ath12k: remove the monitor vdev when the hardware
  is stopped
 
 When the system suspends without WoWLAN, mac80211 removes every interface

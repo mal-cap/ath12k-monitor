@@ -1,0 +1,102 @@
+From 9d3a1e72dd7a14258ff82213c5613e2f44a17722 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 18:49:00 -0500
+Subject: [PATCH 23/39] wifi: ath12k: stop the monitor while suspended with
+ WoWLAN
+
+With WoWLAN mac80211 leaves the interfaces as they are for the suspend. A
+running monitor keeps its vdev and its rings then, but the host doesn't
+reap them while it sleeps. On chips without rxdma1 all received frames go
+to the monitor's rings. When the monitor status ring runs dry, the
+firmware stops receiving or asserts.
+
+Stop the monitor before the suspend, which also gives the RX buffer ring
+its normal filter back, and start it again after the resume.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 27 +++++++++++++++++++++++++++
+ mac.h |  2 ++
+ wow.c |  8 ++++++++
+ 3 files changed, 37 insertions(+)
+
+diff --git a/mac.c b/mac.c
+index 98934e0..2a7a354 100644
+--- a/mac.c
++++ b/mac.c
+@@ -10888,6 +10888,33 @@ unlock:
+ 	return arvif->ar;
+ }
+ 
++void ath12k_mac_monitor_suspend(struct ath12k *ar)
++{
++	ath12k_mac_monitor_stop(ar);
++}
++
++void ath12k_mac_monitor_resume(struct ath12k *ar)
++{
++	struct ath12k_mac_get_any_chanctx_conf_arg arg = { .ar = ar };
++	int ret;
++
++	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
++
++	if (!ar->monitor_vdev_created)
++		return;
++
++	ieee80211_iter_chan_contexts_atomic(ath12k_ar_to_hw(ar),
++					    ath12k_mac_get_any_chanctx_conf_iter,
++					    &arg);
++	if (!arg.chanctx_conf)
++		return;
++
++	ret = ath12k_mac_monitor_start(ar, arg.chanctx_conf);
++	if (ret)
++		ath12k_warn(ar->ab, "failed to start monitor after resume: %d\n",
++			    ret);
++}
++
+ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 				struct ieee80211_vif *vif)
+ {
+diff --git a/mac.h b/mac.h
+index ae44ebf..6f9cc8f 100644
+--- a/mac.h
++++ b/mac.h
+@@ -212,6 +212,8 @@ void ath12k_mac_op_stop(struct ieee80211_hw *hw, bool suspend);
+ void
+ ath12k_mac_op_reconfig_complete(struct ieee80211_hw *hw,
+ 				enum ieee80211_reconfig_type reconfig_type);
++void ath12k_mac_monitor_suspend(struct ath12k *ar);
++void ath12k_mac_monitor_resume(struct ath12k *ar);
+ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 				struct ieee80211_vif *vif);
+ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+diff --git a/wow.c b/wow.c
+index d878910..0f595e9 100644
+--- a/wow.c
++++ b/wow.c
+@@ -874,6 +874,12 @@ int ath12k_wow_op_suspend(struct ieee80211_hw *hw,
+ 		goto exit;
+ 	}
+ 
++	/* Nothing reaps the monitor's rings while the host sleeps. If this
++	 * function fails, mac80211 stops the hardware, so the monitor need
++	 * not be started again.
++	 */
++	ath12k_mac_monitor_suspend(ar);
++
+ 	ret = ath12k_wow_set_wakeups(ar, wowlan);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to set wow wakeup events: %d\n",
+@@ -998,6 +1004,8 @@ int ath12k_wow_op_resume(struct ieee80211_hw *hw)
+ 		goto exit;
+ 	}
+ 
++	ath12k_mac_monitor_resume(ar);
++
+ exit:
+ 	if (ret) {
+ 		switch (ah->state) {
+-- 
+2.56.1
+

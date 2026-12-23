@@ -1,0 +1,40 @@
+From 319cd294339dc8f0eb5ac0a1706098f91cf5905c Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Tue, 22 Dec 2026 18:49:00 -0500
+Subject: [PATCH 19/39] wifi: ath12k: undo the monitor start when the ring
+ setup fails
+
+If the monitor filter can't be set on all rings,
+ath12k_mac_monitor_start() returns an error and leaves the vdev running.
+ath12k_mac_monitor_stop() does nothing then, as the monitor doesn't count
+as started. The next try sends a start command for a vdev that is already
+started.
+
+On chips without rxdma1 the RX buffer ring may have the monitor filter by
+then. All frames go to the monitor path, which nobody reaps, and a
+station beside the monitor receives nothing until another monitor has
+been started and stopped.
+
+Stop the vdev and reset the rings before returning the error.
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/mac.c b/mac.c
+index 8f75c4e..f2a9138 100644
+--- a/mac.c
++++ b/mac.c
+@@ -1507,6 +1507,8 @@ static int ath12k_mac_monitor_start(struct ath12k *ar)
+ 	ret = ath12k_dp_tx_htt_monitor_mode_ring_config(ar, false);
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "fail to set monitor filter: %d\n", ret);
++		ath12k_mac_monitor_vdev_stop(ar);
++		ath12k_dp_tx_htt_monitor_mode_ring_config(ar, true);
+ 		return ret;
+ 	}
+ 
+-- 
+2.56.1
+

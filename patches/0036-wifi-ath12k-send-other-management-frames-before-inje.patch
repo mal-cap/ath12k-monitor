@@ -1,7 +1,7 @@
-From ed4065c4d96108cf66acf6d027d4af0993382ed9 Mon Sep 17 00:00:00 2001
+From be32f72a2fa96dd47cbfccc79f9b63653236dd02 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 29/32] wifi: ath12k: send other management frames before
+Subject: [PATCH 36/39] wifi: ath12k: send other management frames before
  injected ones
 
 Injected frames share one queue per radio with the auth, assoc, deauth and
@@ -23,10 +23,10 @@ Signed-off-by: Malachi <dev@malachi.au>
  1 file changed, 32 insertions(+), 2 deletions(-)
 
 diff --git a/mac.c b/mac.c
-index 729a0a1..c917de4 100644
+index a43b2e7..19af06a 100644
 --- a/mac.c
 +++ b/mac.c
-@@ -9653,10 +9653,36 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
+@@ -9617,10 +9617,36 @@ static void ath12k_mgmt_over_wmi_tx_work(struct wiphy *wiphy, struct wiphy_work
  	}
  }
  
@@ -63,7 +63,7 @@ index 729a0a1..c917de4 100644
  
  	if (test_bit(ATH12K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags))
  		return -ESHUTDOWN;
-@@ -9673,13 +9699,17 @@ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
+@@ -9637,13 +9663,17 @@ int ath12k_mac_mgmt_tx(struct ath12k *ar, struct sk_buff *skb,
  		return -ENOSPC;
  	}
  

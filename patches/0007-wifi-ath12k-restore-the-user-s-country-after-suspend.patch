@@ -1,7 +1,7 @@
 From d28f178b149ddcad64b46ca102b2b2fcd36a1649 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 20:35:09 -0500
-Subject: [PATCH 07/32] wifi: ath12k: restore the user's country after suspend
+Subject: [PATCH 07/39] wifi: ath12k: restore the user's country after suspend
 
 Suspend without WoWLAN powers the firmware down. On resume it starts with
 its default country, and nothing sends it the country the user had set.

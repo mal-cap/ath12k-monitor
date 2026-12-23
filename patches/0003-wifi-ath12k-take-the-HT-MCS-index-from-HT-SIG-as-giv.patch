@@ -1,7 +1,7 @@
 From 50ee9a745e6ef78cf4fa0fa7433ac24cd82d57d8 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 21:15:54 -0400
-Subject: [PATCH 03/32] wifi: ath12k: take the HT MCS index from HT-SIG as
+Subject: [PATCH 03/39] wifi: ath12k: take the HT MCS index from HT-SIG as
  given in monitor RX
 
 The monitor path's ppdu_info->mcs holds either the per-stream MCS from the

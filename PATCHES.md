@@ -20,31 +20,38 @@ Fixes in stock ath12k
 * 0014 remove the FCS from raw frames in monitor RX
 * 0015 set the RX flags of each MSDU afresh in monitor RX
 * 0016 deliver each MSDU of an A-MSDU in monitor RX
+* 0017 clear the monitor state when its vdev fails to stop
+* 0018 return the error when the monitor vdev can't be put up
+* 0019 undo the monitor start when the ring setup fails
+* 0020 reset all rings at a monitor stop even if one fails
+* 0021 remove the monitor's link when its vdev fails to start
+* 0022 restart the monitor on the new channel after a switch
+* 0023 stop the monitor while suspended with WoWLAN
 
 Monitor beside a station or AP
 ------------------------------
 
-* 0017 run the monitor vdev beside other interfaces
-* 0018 give monitor frames for our own interfaces to them too
-* 0019 give monitor frames for MLO link addresses to our interfaces
-* 0020 reset the REO's sequence numbers when the monitor stops
-* 0021 give protected management frames from monitor RX to our interfaces
-* 0022 hand the PN state over between the REO and the monitor path
-* 0023 keep frames of the previous key out of the PN state
-* 0024 accept frames that were sent again in monitor RX
-* 0025 take the channel from the descriptor in monitor RX
+* 0024 run the monitor vdev beside other interfaces
+* 0025 give monitor frames for our own interfaces to them too
+* 0026 give monitor frames for MLO link addresses to our interfaces
+* 0027 reset the REO's sequence numbers when the monitor stops
+* 0028 give protected management frames from monitor RX to our interfaces
+* 0029 hand the PN state over between the REO and the monitor path
+* 0030 keep frames of the previous key out of the PN state
+* 0031 accept frames that were sent again in monitor RX
+* 0032 take the channel from the descriptor in monitor RX
 
 Injection
 ---------
 
-* 0026 send injected frames as given on AP and station interfaces
-* 0027 cap the management frames given to the firmware at once
-* 0028 send the queued management frames in flush
-* 0029 send other management frames before injected ones
-* 0030 send injected frames at the rate given in radiotap
-* 0031 send injected data to a station on the data path
+* 0033 send injected frames as given on AP and station interfaces
+* 0034 cap the management frames given to the firmware at once
+* 0035 send the queued management frames in flush
+* 0036 send other management frames before injected ones
+* 0037 send injected frames at the rate given in radiotap
+* 0038 send injected data to a station on the data path
 
 Regulatory
 ----------
 
-* 0032 add user_reg_hints module parameter
+* 0039 add user_reg_hints module parameter

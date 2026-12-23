@@ -1,7 +1,7 @@
-From 8c1d1d5b2059a5af041c184a90dcfd30ef4948c7 Mon Sep 17 00:00:00 2001
+From a2c53f254f80e8c22ecd11adda9d866a3c07c814 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 23:04:50 -0500
-Subject: [PATCH 25/32] wifi: ath12k: take the channel from the descriptor in
+Subject: [PATCH 32/39] wifi: ath12k: take the channel from the descriptor in
  monitor RX
 
 The monitor path takes a frame's channel from the PPDU start in the status
