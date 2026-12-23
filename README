@@ -21,6 +21,9 @@ Fixes in stock ath12k
 * wrong channel on some frames in captures
 * country reset by suspend
 * possible hang after suspend with a monitor up
+* monitor left running during a Wake-on-WLAN suspend
+* monitor on the old channel after an AP leaves a DFS channel
+* no frames in monitor mode after an error in an earlier session
 * "iw station dump" takes seconds with a second interface up
 * possible kernel crash on a malformed frame in monitor mode
 * use after free when an interface is removed
