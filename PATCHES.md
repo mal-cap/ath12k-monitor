@@ -67,8 +67,20 @@ Posted, not merged
   By Miaoqing Pan (Qualcomm), ported to 7.4:
   https://ratatoskr.run/ath12k/2026/08/17415195
   Linux 7.5 fixes this with a larger series instead, so drop it there.
+* 0045 skip connection_loss_work for MLO beacon miss
+  By Jose Ignacio Tornos Martinez:
+  https://ratatoskr.run/ath12k/2026/08/17364837
+* 0046 reset rx-status flags in ath12k_wifi7_dp_rx_h_mpdu()
+  By Lorenzo Bianconi (Qualcomm):
+  https://ratatoskr.run/ath12k/2026/12/18090668
+* 0047 stop a running station vdev before starting it again
+  By Christopher Griffin:
+  https://lore.kernel.org/all/20261111-ath12k-sta-vdev-start-once-v1-1-a01ed78d5460@gmail.com/
+* 0048 hold txmgmt_idr_lock while freeing pending mgmt frames
+  By Changyul Lee, ported to our series:
+  https://ratatoskr.run/ath12k/2026/11/17941576
 
 Regulatory
 ----------
 
-* 0045 add user_reg_hints module parameter
+* 0049 add user_reg_hints module parameter

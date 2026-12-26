@@ -1,0 +1,69 @@
+From d3df75b99e6d9eedcba34ae81b3aa79fc477d9f5 Mon Sep 17 00:00:00 2001
+From: Changyul Lee <lcy8047@gmail.com>
+Date: Sun, 15 Nov 2026 21:10:37 -0500
+Subject: [PATCH] wifi: ath12k: hold txmgmt_idr_lock while freeing pending mgmt
+ frames
+
+ath12k_mac_vif_txmgmt_cleanup() and ath12k_mac_tx_mgmt_pending_free()
+walk ar->txmgmt_idr without txmgmt_idr_lock. A WMI management TX
+completion can meanwhile remove an entry and pass its skb to mac80211,
+which frees it. ath12k_mac_vif_txmgmt_cleanup() then reads skb_cb->vif
+from the freed skb, and both walks can read an IDR node that was freed
+after an RCU grace period.
+
+Hold txmgmt_idr_lock over both walks and make ath12k_mac_tx_mgmt_free()
+expect it to be held.
+
+Fixes: d889913205cf ("wifi: ath12k: driver for Qualcomm Wi-Fi 7 devices")
+Suggested-by: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
+Signed-off-by: Changyul Lee <lcy8047@gmail.com>
+Link: https://ratatoskr.run/ath12k/2026/11/17941576
+[Malachi: posted, not merged as of 2026-12-26; ported to our series, where ath12k_mac_vif_txmgmt_cleanup() is
+ ath12k_mac_link_txmgmt_cleanup()]
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ mac.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/mac.c b/mac.c
+index 7eaf8f4..dbdd457 100644
+--- a/mac.c
++++ b/mac.c
+@@ -9238,10 +9238,9 @@ static void ath12k_mac_tx_mgmt_free(struct ath12k *ar, int buf_id)
+ 	struct sk_buff *msdu;
+ 	struct ieee80211_tx_info *info;
+ 
+-	spin_lock_bh(&ar->txmgmt_idr_lock);
+-	msdu = idr_remove(&ar->txmgmt_idr, buf_id);
+-	spin_unlock_bh(&ar->txmgmt_idr_lock);
++	lockdep_assert_held(&ar->txmgmt_idr_lock);
+ 
++	msdu = idr_remove(&ar->txmgmt_idr, buf_id);
+ 	if (!msdu)
+ 		return;
+ 
+@@ -9259,8 +9258,10 @@ void ath12k_mac_tx_mgmt_pending_free(struct ath12k *ar)
+ 	struct sk_buff *msdu;
+ 	int buf_id;
+ 
++	spin_lock_bh(&ar->txmgmt_idr_lock);
+ 	idr_for_each_entry(&ar->txmgmt_idr, msdu, buf_id)
+ 		ath12k_mac_tx_mgmt_free(ar, buf_id);
++	spin_unlock_bh(&ar->txmgmt_idr_lock);
+ }
+ 
+ static void ath12k_mac_link_txmgmt_cleanup(struct ath12k *ar,
+@@ -9270,11 +9271,13 @@ static void ath12k_mac_link_txmgmt_cleanup(struct ath12k *ar,
+ 	struct sk_buff *skb;
+ 	int buf_id;
+ 
++	spin_lock_bh(&ar->txmgmt_idr_lock);
+ 	idr_for_each_entry(&ar->txmgmt_idr, skb, buf_id) {
+ 		skb_cb = ATH12K_SKB_CB(skb);
+ 		if (skb_cb->vif == vif && skb_cb->link_id == link_id)
+ 			ath12k_mac_tx_mgmt_free(ar, buf_id);
+ 	}
++	spin_unlock_bh(&ar->txmgmt_idr_lock);
+ 
+ 	/* The freed frames get no completion that would send the next ones */
+ 	if (!skb_queue_empty(&ar->wmi_mgmt_tx_queue))

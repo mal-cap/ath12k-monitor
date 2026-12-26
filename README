@@ -30,6 +30,7 @@ Fixes in stock ath12k
 * memory leak in firmware stats
 * clients can't join an AP, or stall, during and after monitor mode
 * 4-way handshake timeout on Wi-Fi 7 multi-link networks
+* four more fixes from the mailing list, see PATCHES.md
 * five fixes from Linux 7.5, see PATCHES.md
 
 Installing
@@ -39,7 +40,7 @@ Linux 7.4.x only. For 7.3.x use the branch 7.3.
 
 * when upgrading, first remove the old version, see below
 * sudo dkms add .
-* sudo dkms install ath12k-monitor/7.4.0.6
+* sudo dkms install ath12k-monitor/7.4.0.7
 * reboot, or: sudo modprobe -r ath12k_wifi7 ath12k && sudo modprobe ath12k_wifi7
 
 With Secure Boot the DKMS signing key must be enrolled.
@@ -47,7 +48,7 @@ With Secure Boot the DKMS signing key must be enrolled.
 Removing
 --------
 
-* sudo dkms remove ath12k-monitor/7.4.0.6 --all
+* sudo dkms remove ath12k-monitor/7.4.0.7 --all
 
 5 GHz
 -----
