@@ -51,7 +51,16 @@ Injection
 * 0037 send injected frames at the rate given in radiotap
 * 0038 send injected data to a station on the data path
 
+From Linux 7.5
+--------------
+
+* 0039 fix wrong register read for RU start index of 80_3 segment
+* 0040 fix potential OOB access due to unverified hardware link id
+* 0041 fix HE BA mode configuration for AP mode
+* 0042 report TX status for broadcast and multicast frames
+* 0043 don't count a vdev restart as a started vdev
+
 Regulatory
 ----------
 
-* 0039 add user_reg_hints module parameter
+* 0044 add user_reg_hints module parameter

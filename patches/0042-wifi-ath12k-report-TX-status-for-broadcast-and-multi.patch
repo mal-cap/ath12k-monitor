@@ -1,0 +1,81 @@
+From d06defc4461a3e20c50d4cf9050a8eda6ac96032 Mon Sep 17 00:00:00 2001
+From: Vitor Soares <vitor.soares@toradex.com>
+Date: Thu, 26 Nov 2026 17:53:23 +0000
+Subject: [PATCH 42/44] wifi: ath12k: report TX status for broadcast and
+ multicast frames
+
+[ Upstream commit 08b74cea6b1234f1bd23f02424322b2c23ea2bcf ]
+
+In AP mode, once a station is associated, broadcast and multicast frames
+sent by the AP log:
+
+  ath12k_wifi7_pci 0003:01:00.0: dp_tx: failed to find the peer with peer_id 2
+
+These frames complete against the AP's own peer. That peer has no
+station, and since commit 981050b918fc ("wifi: ath12k: Fix TX status
+reporting to mac80211 when offload is enabled") a missing station is
+treated as a missing peer: the frame is dropped and an error is logged.
+Before that commit, the TX status of these frames was reported without a
+station.
+
+Report the TX status without a station when the peer has none, and add
+rate information only when a station is present. Only drop the frame
+when the peer is not found.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Fixes: 981050b918fc ("wifi: ath12k: Fix TX status reporting to mac80211 when offload is enabled")
+Cc: stable@vger.kernel.org
+Signed-off-by: Vitor Soares <vitor.soares@toradex.com>
+Reviewed-by: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261126175323.2390231-2-ivitro@gmail.com
+Signed-off-by: Jeff Johnson <jeff.johnson@oss.qualcomm.com>
+[ported to 7.4, where the station pointer is still in the link peer]
+---
+ wifi7/dp_tx.c | 21 ++++++++++++---------
+ 1 file changed, 12 insertions(+), 9 deletions(-)
+
+diff --git a/wifi7/dp_tx.c b/wifi7/dp_tx.c
+index 9648bd9..ae638e1 100644
+--- a/wifi7/dp_tx.c
++++ b/wifi7/dp_tx.c
+@@ -863,7 +863,7 @@ static void ath12k_wifi7_dp_tx_complete_msdu(struct ath12k_pdev_dp *dp_pdev,
+ 	ath12k_wifi7_dp_tx_update_txcompl(dp_pdev, ts);
+ 
+ 	peer = ath12k_dp_link_peer_find_by_peerid(dp_pdev, ts->peer_id);
+-	if (!peer || !peer->sta) {
++	if (!peer) {
+ 		ath12k_err(ab,
+ 			   "dp_tx: failed to find the peer with peer_id %d\n",
+ 			   ts->peer_id);
+@@ -871,16 +871,19 @@ static void ath12k_wifi7_dp_tx_complete_msdu(struct ath12k_pdev_dp *dp_pdev,
+ 		goto exit;
+ 	}
+ 
+-	status.sta = peer->sta;
+-	status.info = info;
+-	status.skb = msdu;
+-	rate = peer->last_txrate;
++	if (peer->sta) {
++		status.sta = peer->sta;
++		rate = peer->last_txrate;
+ 
+-	status_rate.rate_idx = rate;
+-	status_rate.try_count = 1;
++		status_rate.rate_idx = rate;
++		status_rate.try_count = 1;
+ 
+-	status.rates = &status_rate;
+-	status.n_rates = 1;
++		status.rates = &status_rate;
++		status.n_rates = 1;
++	}
++
++	status.info = info;
++	status.skb = msdu;
+ 	ieee80211_tx_status_ext(ath12k_pdev_dp_to_hw(dp_pdev), &status);
+ 
+ exit:
+-- 
+2.98.0
+

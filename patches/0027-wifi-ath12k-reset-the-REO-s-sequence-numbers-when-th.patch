@@ -1,7 +1,7 @@
 From ca5203b26aae399d03059a9972ec57511eb54df5 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 27/39] wifi: ath12k: reset the REO's sequence numbers when the
+Subject: [PATCH 27/44] wifi: ath12k: reset the REO's sequence numbers when the
  monitor stops
 
 On chips without rxdma1, the monitor takes the frames for our own
@@ -195,5 +195,5 @@ index d68489f..f004ba3 100644
  bool
  ath12k_wifi7_dp_rxdesc_mpdu_valid(struct ath12k_base *ab,
 -- 
-2.56.1
+2.98.0
 

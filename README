@@ -28,6 +28,7 @@ Fixes in stock ath12k
 * possible kernel crash on a malformed frame in monitor mode
 * use after free when an interface is removed
 * memory leak in firmware stats
+* five fixes from Linux 7.5, see PATCHES.md
 
 Installing
 ----------

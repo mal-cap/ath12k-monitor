@@ -1,7 +1,7 @@
 From 166a17904844e0828d5a2022e94b2a1ca907e578 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 18:49:00 -0500
-Subject: [PATCH 17/39] wifi: ath12k: clear the monitor state when its vdev
+Subject: [PATCH 17/44] wifi: ath12k: clear the monitor state when its vdev
  fails to stop
 
 ath12k_mac_monitor_stop() returns early if the vdev can't be put down. It
@@ -126,5 +126,5 @@ index b0dfd24..bd1213d 100644
  	if (ahvif->vdev_type != WMI_VDEV_TYPE_STA &&
  	    ahvif->vdev_type != WMI_VDEV_TYPE_MONITOR) {
 -- 
-2.56.1
+2.98.0
 

@@ -1,7 +1,7 @@
 From b5a04137bca7f08f8c530f460b0322d3e079c84d Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Mon, 21 Dec 2026 21:07:18 -0500
-Subject: [PATCH 10/39] wifi: ath12k: free only the management frames of the
+Subject: [PATCH 10/44] wifi: ath12k: free only the management frames of the
  deleted link
 
 Deleting a vdev frees the management frames that the firmware still
@@ -55,5 +55,5 @@ index 0301064..69b0f9a 100644
  	ath12k_mac_vif_unref(ath12k_ab_to_dp(ab), vif);
  
 -- 
-2.56.1
+2.98.0
 

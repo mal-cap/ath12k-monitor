@@ -1,7 +1,7 @@
 From 4d9a42fd99bd9c0a3590bc8b69f540b65c0f1387 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 31 Oct 2026 23:01:27 -0400
-Subject: [PATCH 02/39] wifi: ath12k: turn the monitor status ring off when the
+Subject: [PATCH 02/44] wifi: ath12k: turn the monitor status ring off when the
  monitor stops
 
 On chips without a separate monitor ring (rxdma1_enable false, e.g.
@@ -49,5 +49,5 @@ index 5df56c6..3c59d6b 100644
  
  		ret = ath12k_dp_tx_htt_rx_filter_setup(ab, ring_id,
 -- 
-2.56.1
+2.98.0
 

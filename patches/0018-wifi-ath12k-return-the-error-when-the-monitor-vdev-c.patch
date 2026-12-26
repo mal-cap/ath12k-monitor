@@ -1,7 +1,7 @@
 From ab36f5f57ede78df9f0d8738fa2cf6bc4f4aab41 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 18:49:00 -0500
-Subject: [PATCH 18/39] wifi: ath12k: return the error when the monitor vdev
+Subject: [PATCH 18/44] wifi: ath12k: return the error when the monitor vdev
  can't be put up
 
 If the vdev up command fails, ath12k_mac_monitor_vdev_start() stops the
@@ -48,5 +48,5 @@ index bd1213d..8f75c4e 100644
  }
  
 -- 
-2.56.1
+2.98.0
 

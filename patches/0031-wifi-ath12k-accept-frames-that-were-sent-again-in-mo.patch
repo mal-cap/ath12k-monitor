@@ -1,7 +1,7 @@
 From 9afdf7f4dac92ffdecd844c69d7b1ac78c7c3706 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 31/39] wifi: ath12k: accept frames that were sent again in
+Subject: [PATCH 31/44] wifi: ath12k: accept frames that were sent again in
  monitor RX
 
 On chips without rxdma1, the monitor path gives the frames for our own
@@ -331,5 +331,5 @@ index 6f1fac6..e8cb46a 100644
  
  	do {
 -- 
-2.56.1
+2.98.0
 
