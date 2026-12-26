@@ -60,7 +60,15 @@ From Linux 7.5
 * 0042 report TX status for broadcast and multicast frames
 * 0043 don't count a vdev restart as a started vdev
 
+Posted, not merged
+------------------
+
+* 0044 fix MLO 4-way handshake timeout
+  By Miaoqing Pan (Qualcomm), ported to 7.4:
+  https://ratatoskr.run/ath12k/2026/08/17415195
+  Linux 7.5 fixes this with a larger series instead, so drop it there.
+
 Regulatory
 ----------
 
-* 0044 add user_reg_hints module parameter
+* 0045 add user_reg_hints module parameter

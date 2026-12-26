@@ -1,7 +1,7 @@
-From 207ce41a1e78a788b8de9fa54bab14e0974b7bc6 Mon Sep 17 00:00:00 2001
+From c043efc67e6a2a526ecdf959f1047bac831460a9 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
-Subject: [PATCH 44/44] wifi: ath12k: add user_reg_hints module parameter
+Subject: [PATCH] wifi: ath12k: add user_reg_hints module parameter
 
 ath12k forwards a country set from user space to the firmware only when
 the kernel is built with CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS. Distro
@@ -51,6 +51,3 @@ index 7cf3dbc..2e8b1f0 100644
  		ath12k_dbg(ar->ab, ATH12K_DBG_REG,
  			   "Country Setting is not allowed\n");
  		return;
--- 
-2.98.0
-
