@@ -1,4 +1,4 @@
-From eabf8ba9ef628a75f9f9872b1ddb80ba853bc28e Mon Sep 17 00:00:00 2001
+From fa06be45a4b173fb89ac7d3b3e4dd7b07d4e12ff Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 34/44] wifi: ath12k: cap the management frames given to the

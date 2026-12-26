@@ -28,6 +28,7 @@ Fixes in stock ath12k
 * possible kernel crash on a malformed frame in monitor mode
 * use after free when an interface is removed
 * memory leak in firmware stats
+* clients can't join an AP, or stall, during and after monitor mode
 * five fixes from Linux 7.5, see PATCHES.md
 
 Installing
@@ -70,7 +71,5 @@ Monitor and injection
 Known issues
 ------------
 
-* new clients can't join an AP while a monitor is up
-* connected clients of an AP can stall while a monitor is up
 * injected frames are not sent on Wi-Fi 7 multi-link connections
 * the firmware rarely crashes while a monitor is up and then recovers

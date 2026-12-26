@@ -1,4 +1,4 @@
-From c153bc98ac20c70e0d2f8e2030e07e5252a9ccae Mon Sep 17 00:00:00 2001
+From db6b967874b847cc3cd10a153ff8c82471faf2e1 Mon Sep 17 00:00:00 2001
 From: Birk Skyum <birk.skyum@pm.me>
 Date: Tue, 20 Oct 2026 21:35:09 +0000
 Subject: [PATCH 43/44] wifi: ath12k: don't count a vdev restart as a started

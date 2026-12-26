@@ -1,4 +1,4 @@
-From 1cb24cb1f23e14250754e13275daca32f07e6750 Mon Sep 17 00:00:00 2001
+From d4ed86b5922ed837bc3afb8f81183f3ffba5ded5 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 29/44] wifi: ath12k: hand the PN state over between the REO
@@ -224,10 +224,10 @@ index 3a75c2f..777ec0b 100644
  			peer->dp_peer->sec_type =
  					ath12k_dp_tx_get_encrypt_type(key->cipher);
 diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
-index f6f6cda..2077897 100644
+index a3daf62..dd23248 100644
 --- a/wifi7/dp_mon.c
 +++ b/wifi7/dp_mon.c
-@@ -2585,6 +2585,7 @@ struct ath12k_wifi7_dp_mon_own_info {
+@@ -2584,6 +2584,7 @@ struct ath12k_wifi7_dp_mon_own_info {
  	bool decrypted;
  	bool mcbc;
  	bool qos;
@@ -235,8 +235,8 @@ index f6f6cda..2077897 100644
  };
  
  static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
-@@ -2722,6 +2723,65 @@ ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *i
- 	return RX_FLAG_DECRYPTED;
+@@ -2686,6 +2687,65 @@ ath12k_wifi7_dp_mon_own_crypto(const struct ath12k_wifi7_dp_mon_own_info *info)
+ 	       RX_FLAG_MMIC_STRIPPED | RX_FLAG_ICV_STRIPPED;
  }
  
 +/* Hand the PN state over from the REO (see ath12k_wifi7_dp_rx_h_pn_reo()):
@@ -301,17 +301,17 @@ index f6f6cda..2077897 100644
  static int
  ath12k_wifi7_dp_mon_own_rebuild(struct sk_buff *msdu,
  				const struct ath12k_wifi7_dp_mon_own_info *info)
-@@ -2814,7 +2874,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
- 		else
- 			crypt_flags = ath12k_wifi7_dp_mon_own_crypto(&own_info);
- 
+@@ -2772,7 +2832,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+ 	if (own && (ieee80211_has_protected(hdr->frame_control) ||
+ 		    own_info.decrypted)) {
+ 		crypt_flags = ath12k_wifi7_dp_mon_own_crypto(&own_info);
 -		if (!crypt_flags)
 +		if (!crypt_flags ||
-+		    (!mgmt && !ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info)))
++		    !ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info))
  			own = false;
  	}
  
-@@ -2828,7 +2889,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+@@ -2786,7 +2847,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
  			rxs->flag |= RX_FLAG_AMSDU_MORE;
  		msdu_own = own;
  		if (mon_skb != header) {

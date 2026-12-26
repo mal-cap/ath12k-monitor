@@ -1,4 +1,4 @@
-From 31c211b25f63c2d6f72af06c5a047918634a1596 Mon Sep 17 00:00:00 2001
+From 44b1ba10c1e219e0a3ba934dca59bcd63c70a93e Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 35/44] wifi: ath12k: send the queued management frames in

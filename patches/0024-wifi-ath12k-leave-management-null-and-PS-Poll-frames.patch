@@ -1,0 +1,71 @@
+From b2f12b088a832ee4b220dc7ffe7ac31ed3225570 Mon Sep 17 00:00:00 2001
+From: Malachi <dev@malachi.au>
+Date: Sat, 26 Dec 2026 13:07:17 -0500
+Subject: [PATCH 24/44] wifi: ath12k: leave management, null and PS-Poll frames
+ to the firmware
+
+On chips without a separate monitor ring (rxdma1_enable false, e.g.
+WCN7850) the monitor's filter goes on the RX buffer ring. The filter
+takes all frame types, also of the frames meant for our interfaces.
+Management, null and PS-Poll frames normally go to the firmware, which
+passes the management frames on over WMI and follows the power save state
+of an AP's clients from the others. With the filter they go to the host
+instead.
+
+While a monitor runs beside an AP
+
+* no new client can join, as its authentication frames reach only the
+  monitor
+* the firmware misses that a client woke up and holds its frames back. An
+  iPhone answered 11 of 199 pings, and the firmware saw 5 of its 181
+  power save changes
+
+The firmware doesn't get these types back when the monitor stops, so both
+go on after that.
+
+Leave the three types out of the filter if they are for us. Management
+frames still reach the monitor, as mac80211 gives it a copy of those that
+come over WMI. Frames for others are not changed.
+
+With this the iPhone joins beside a monitor and answers 276 of 279 pings
+there, and 256 of 259 after the monitor stopped. PS-Poll wasn't tested, as
+the iPhone doesn't send any.
+
+Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
+
+Signed-off-by: Malachi <dev@malachi.au>
+---
+ dp_htt.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/dp_htt.c b/dp_htt.c
+index 58608c6..109572e 100644
+--- a/dp_htt.c
++++ b/dp_htt.c
+@@ -1229,6 +1229,23 @@ int ath12k_dp_tx_htt_rx_monitor_mode_ring_config(struct ath12k *ar, bool reset)
+ 					HTT_RX_MON_MO_CTRL_FILTER_FLASG3 |
+ 					HTT_RX_MON_FP_DATA_FILTER_FLASG3 |
+ 					HTT_RX_MON_MO_DATA_FILTER_FLASG3;
++
++		/* Without a separate monitor ring, a frame for our interfaces
++		 * that is put on the RX buffer ring doesn't reach the firmware,
++		 * and a type that was put there once doesn't reach it after the
++		 * monitor either. The firmware needs management frames, which it
++		 * passes on over WMI, and null and PS-Poll frames, from which it
++		 * knows if a client of an AP sleeps.
++		 */
++		if (!ab->hw_params->rxdma1_enable) {
++			tlv_filter.pkt_filter_flags0 &=
++				~HTT_RX_MON_FP_MGMT_FILTER_FLAGS0;
++			tlv_filter.pkt_filter_flags1 &=
++				~HTT_RX_MON_FP_MGMT_FILTER_FLAGS1;
++			tlv_filter.pkt_filter_flags3 &=
++				~(HTT_RX_FP_CTRL_PKT_FILTER_TLV_FLAGS3_PSPOLL |
++				  HTT_RX_FP_DATA_PKT_FILTER_TLV_FLASG3_NULL_DATA);
++		}
+ 	} else {
+ 		tlv_filter = ath12k_mac_mon_status_filter_default;
+ 
+-- 
+2.98.0
+

@@ -27,15 +27,15 @@ Fixes in stock ath12k
 * 0021 remove the monitor's link when its vdev fails to start
 * 0022 restart the monitor on the new channel after a switch
 * 0023 stop the monitor while suspended with WoWLAN
+* 0024 leave management, null and PS-Poll frames to the firmware
 
 Monitor beside a station or AP
 ------------------------------
 
-* 0024 run the monitor vdev beside other interfaces
-* 0025 give monitor frames for our own interfaces to them too
-* 0026 give monitor frames for MLO link addresses to our interfaces
-* 0027 reset the REO's sequence numbers when the monitor stops
-* 0028 give protected management frames from monitor RX to our interfaces
+* 0025 run the monitor vdev beside other interfaces
+* 0026 give monitor frames for our own interfaces to them too
+* 0027 give monitor frames for MLO link addresses to our interfaces
+* 0028 reset the REO's sequence numbers when the monitor stops
 * 0029 hand the PN state over between the REO and the monitor path
 * 0030 keep frames of the previous key out of the PN state
 * 0031 accept frames that were sent again in monitor RX

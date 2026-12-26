@@ -1,22 +1,21 @@
-From e3e052d73ac2db881c72ae118c5395a23c17c45e Mon Sep 17 00:00:00 2001
+From a6d83f6cb5a95c8b6dc4a502e3a697dbbc8a9554 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:22 -0500
-Subject: [PATCH 25/44] wifi: ath12k: give monitor frames for our own
+Subject: [PATCH 26/44] wifi: ath12k: give monitor frames for our own
  interfaces to them too
 
 On chips without a separate monitor ring (rxdma1_enable false, e.g.
 WCN7850), the monitor's filter on the RX buffer ring sends every frame
 through the monitor path, and the monitor path delivers them with
 RX_FLAG_ONLY_MONITOR. A station or AP running beside the monitor then
-receives nothing: a connected station's RX stops, and a station can't
-authenticate while the monitor runs.
+receives no data.
 
-Deliver a frame without RX_FLAG_ONLY_MONITOR when it is for one of our
-interfaces: addressed to a station interface (authentication and
-association included), multicast from the BSS of an associated one, or
-sent to an AP interface by one of its stations. mac80211 then gives it to
-the monitor and to that interface. mac80211 goes by the header of each
-MSDU of an A-MSDU, so check each one.
+Deliver a data frame without RX_FLAG_ONLY_MONITOR when it is for one of our
+interfaces: addressed to a station interface, multicast from the BSS of an
+associated one, or sent to an AP interface by one of its stations.
+Management frames for them come over WMI. mac80211 then gives the data
+frame to the monitor and to that interface. mac80211 goes by the header of
+each MSDU of an A-MSDU, so check each one.
 
 These frames skip the REO, which checks the PN on the normal RX path. The
 hardware delivers them decrypted in native wifi format, without the IV and
@@ -37,14 +36,14 @@ Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ
 
 Signed-off-by: Malachi <dev@malachi.au>
 ---
- wifi7/dp_mon.c | 186 +++++++++++++++++++++++++++++++++++++++++++++++--
- 1 file changed, 181 insertions(+), 5 deletions(-)
+ wifi7/dp_mon.c | 189 +++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 184 insertions(+), 5 deletions(-)
 
 diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
-index 900c357..4307f70 100644
+index 900c357..77a1300 100644
 --- a/wifi7/dp_mon.c
 +++ b/wifi7/dp_mon.c
-@@ -2472,10 +2472,69 @@ ath12k_wifi7_dp_mon_tx_status_get_num_user(u16 tlv_tag,
+@@ -2472,10 +2472,72 @@ ath12k_wifi7_dp_mon_tx_status_get_num_user(u16 tlv_tag,
  	return tlv_status;
  }
  
@@ -62,7 +61,6 @@ index 900c357..4307f70 100644
 +
 +	switch (vif->type) {
 +	case NL80211_IFTYPE_STATION:
-+		/* unicast includes authentication and association */
 +		if (ether_addr_equal(hdr->addr1, vif->addr) ||
 +		    (vif->cfg.assoc && is_multicast_ether_addr(hdr->addr1) &&
 +		     ether_addr_equal(hdr->addr2, vif->bss_conf.bssid)))
@@ -79,9 +77,10 @@ index 900c357..4307f70 100644
 +}
 +
 +/* Without a separate monitor ring, the monitor's filter on the RX buffer
-+ * ring takes the frames meant for the other interfaces as well. Find the
-+ * ones addressed to a station interface, or sent to an AP interface by one
-+ * of its stations, so they can be given to mac80211's normal RX path too.
++ * ring takes the data frames meant for the other interfaces as well. Find
++ * the ones addressed to a station interface, or sent to an AP interface by
++ * one of its stations, so they can be given to mac80211's normal RX path
++ * too. Management frames for the interfaces come over WMI.
 + */
 +static bool ath12k_wifi7_dp_mon_is_own(struct ath12k_pdev_dp *dp_pdev,
 +				       struct dp_mon_mpdu *mon_mpdu,
@@ -94,6 +93,9 @@ index 900c357..4307f70 100644
 +		return false;
 +
 +	arg.hdr = (const struct ieee80211_hdr *)skb->data;
++	if (!ieee80211_is_data(arg.hdr->frame_control))
++		return false;
++
 +	ieee80211_iterate_active_interfaces_atomic(ath12k_pdev_dp_to_hw(dp_pdev),
 +						   IEEE80211_IFACE_ITER_NORMAL,
 +						   ath12k_wifi7_dp_mon_own_iter,
@@ -115,7 +117,7 @@ index 900c357..4307f70 100644
  };
  
  static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
-@@ -2487,7 +2546,8 @@ static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
+@@ -2487,7 +2549,8 @@ static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
  }
  
  /* Read them before the MSDUs are merged: the merge moves the data
@@ -125,7 +127,7 @@ index 900c357..4307f70 100644
   *
   * The MPDU start fields are valid in the first buffer of the MPDU, the
   * MSDU end fields in the last buffer of each MSDU. The same fields of the
-@@ -2506,6 +2566,7 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+@@ -2506,6 +2569,7 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
  	struct hal_rx_desc_data rx_info = {}, msdu_info = {};
  	struct hal_rx_desc *rx_desc, *lrx_desc;
  	struct sk_buff *msdu, *last_buf;
@@ -133,7 +135,7 @@ index 900c357..4307f70 100644
  
  	if (dp_pdev->dp->hw_params->rxdma1_enable || !mon_mpdu->head)
  		return;
-@@ -2528,11 +2589,101 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+@@ -2528,11 +2592,101 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
  	}
  
  	info->valid = true;
@@ -235,7 +237,7 @@ index 900c357..4307f70 100644
  }
  
  static int
-@@ -2544,7 +2695,9 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+@@ -2544,7 +2698,9 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
  	struct sk_buff *mon_skb, *skb_next, *header;
  	struct ieee80211_rx_status *rxs = &dp_pdev->rx_status;
  	struct ath12k_wifi7_dp_mon_own_info own_info = {};
@@ -246,7 +248,7 @@ index 900c357..4307f70 100644
  
  	ath12k_wifi7_dp_mon_own_read(dp_pdev, mon_mpdu, &own_info);
  
-@@ -2564,6 +2717,16 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+@@ -2564,6 +2720,16 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
  	if (mon_mpdu->err_bitmap & HAL_RX_MPDU_ERR_FCS)
  		flags = RX_FLAG_FAILED_FCS_CRC;
  
@@ -263,7 +265,7 @@ index 900c357..4307f70 100644
  	do {
  		skb_next = mon_skb->next;
  		skb_mark_not_on_list(mon_skb);
-@@ -2572,9 +2735,22 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+@@ -2572,9 +2738,22 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
  		rxs->flag = flags;
  		if (skb_next)
  			rxs->flag |= RX_FLAG_AMSDU_MORE;

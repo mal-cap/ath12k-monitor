@@ -1,4 +1,4 @@
-From 9afdf7f4dac92ffdecd844c69d7b1ac78c7c3706 Mon Sep 17 00:00:00 2001
+From c0b73c984b159cbea7809c129c6b8be233d4965e Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 31/44] wifi: ath12k: accept frames that were sent again in
@@ -219,10 +219,10 @@ index 2ffa4c5..c04b0e9 100644
  	spin_unlock_bh(&dp->dp_lock);
  }
 diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
-index 6f1fac6..e8cb46a 100644
+index da94b7c..4c917cf 100644
 --- a/wifi7/dp_mon.c
 +++ b/wifi7/dp_mon.c
-@@ -2585,7 +2585,9 @@ struct ath12k_wifi7_dp_mon_own_info {
+@@ -2584,7 +2584,9 @@ struct ath12k_wifi7_dp_mon_own_info {
  	bool decrypted;
  	bool mcbc;
  	bool qos;
@@ -232,7 +232,7 @@ index 6f1fac6..e8cb46a 100644
  };
  
  static struct sk_buff *ath12k_wifi7_dp_mon_msdu_last_buf(struct sk_buff *skb)
-@@ -2654,6 +2656,7 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
+@@ -2653,6 +2655,7 @@ ath12k_wifi7_dp_mon_own_read(struct ath12k_pdev_dp *dp_pdev,
  					    rx_info.enctype);
  	ath12k_dp_rx_desc_get_dot11_hdr(hal, rx_desc, &hdr);
  	info->qos = ieee80211_is_data_qos(hdr.frame_control);
@@ -240,8 +240,8 @@ index 6f1fac6..e8cb46a 100644
  }
  
  /* The hardware has decrypted the frame and delivers it in native wifi
-@@ -2723,6 +2726,31 @@ ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *i
- 	return RX_FLAG_DECRYPTED;
+@@ -2687,6 +2690,31 @@ ath12k_wifi7_dp_mon_own_crypto(const struct ath12k_wifi7_dp_mon_own_info *info)
+ 	       RX_FLAG_MMIC_STRIPPED | RX_FLAG_ICV_STRIPPED;
  }
  
 +/* Raise the highest PN given from the monitor path. The bits of the PNs that
@@ -272,7 +272,7 @@ index 6f1fac6..e8cb46a 100644
  /* Hand the PN state over from the REO (see ath12k_wifi7_dp_rx_h_pn_reo()):
   * raise mac80211's counter to the highest PN the REO passed, so a frame
   * received before the monitor started can't be replayed now, and note the
-@@ -2730,10 +2758,19 @@ ath12k_wifi7_dp_mon_own_mgmt_crypto(const struct ath12k_wifi7_dp_mon_own_info *i
+@@ -2694,10 +2722,19 @@ ath12k_wifi7_dp_mon_own_crypto(const struct ath12k_wifi7_dp_mon_own_info *info)
   * monitor stops. Group frames need neither: mac80211 checks their PN on
   * both paths. Return false if there is no peer or key to do it for, or the
   * key is being changed, as the frame can't be given to the interface then.
@@ -292,7 +292,7 @@ index 6f1fac6..e8cb46a 100644
   */
  static bool
  ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
-@@ -2768,17 +2805,25 @@ ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
+@@ -2732,17 +2769,25 @@ ath12k_wifi7_dp_mon_own_pn(struct ath12k_pdev_dp *dp_pdev,
  	if (!key)
  		goto unlock;
  
@@ -321,9 +321,9 @@ index 6f1fac6..e8cb46a 100644
  
  unlock:
  	rcu_read_unlock();
-@@ -2881,6 +2926,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
+@@ -2839,6 +2884,8 @@ ath12k_wifi7_dp_mon_rx_deliver(struct ath12k_pdev_dp *dp_pdev,
  		if (!crypt_flags || mon_mpdu->old_key ||
- 		    (!mgmt && !ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info)))
+ 		    !ath12k_wifi7_dp_mon_own_pn(dp_pdev, &own_info))
  			own = false;
 +		else if (own_info.late_pn)
 +			crypt_flags |= RX_FLAG_PN_VALIDATED;

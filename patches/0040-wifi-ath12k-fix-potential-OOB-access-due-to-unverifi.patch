@@ -1,4 +1,4 @@
-From dd58798e3ac2231e6bf226f0360bf376fdcc7fec Mon Sep 17 00:00:00 2001
+From c83098d376a23ef29bcc3b81a4846f256c575933 Mon Sep 17 00:00:00 2001
 From: Baochen Qiang <baochen.qiang@oss.qualcomm.com>
 Date: Tue, 10 Nov 2026 14:40:22 +0800
 Subject: [PATCH 40/44] wifi: ath12k: fix potential OOB access due to

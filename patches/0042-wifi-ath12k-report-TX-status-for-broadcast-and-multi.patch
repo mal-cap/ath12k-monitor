@@ -1,4 +1,4 @@
-From d06defc4461a3e20c50d4cf9050a8eda6ac96032 Mon Sep 17 00:00:00 2001
+From 0d1c94bbd7de034a86f18bd6a3a68bae554ea066 Mon Sep 17 00:00:00 2001
 From: Vitor Soares <vitor.soares@toradex.com>
 Date: Thu, 26 Nov 2026 17:53:23 +0000
 Subject: [PATCH 42/44] wifi: ath12k: report TX status for broadcast and

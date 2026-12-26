@@ -1,4 +1,4 @@
-From d058406e975a48012288b6cf50846686e041fa3b Mon Sep 17 00:00:00 2001
+From 0f0f9a13d5ed0f94011e69fbdfb64f1008fae775 Mon Sep 17 00:00:00 2001
 From: Jose Ignacio Tornos Martinez <jtornosm@redhat.com>
 Date: Fri, 30 Oct 2026 10:09:06 +0100
 Subject: [PATCH 39/44] wifi: ath12k: fix wrong register read for RU start
@@ -36,7 +36,7 @@ Signed-off-by: Jeff Johnson <jeff.johnson@oss.qualcomm.com>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/wifi7/dp_mon.c b/wifi7/dp_mon.c
-index e19c40f..6ecec6f 100644
+index f2fe287..8e069e9 100644
 --- a/wifi7/dp_mon.c
 +++ b/wifi7/dp_mon.c
 @@ -292,7 +292,7 @@ ath12k_wifi7_dp_mon_hal_rx_parse_user_info(const struct hal_receive_user_info *r

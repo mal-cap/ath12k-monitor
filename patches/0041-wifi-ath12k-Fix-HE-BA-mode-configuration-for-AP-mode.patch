@@ -1,4 +1,4 @@
-From a7b8c7de0d4e8fc140527d8be37b071b960917dd Mon Sep 17 00:00:00 2001
+From ec86d854e79fcb219dee00034ae1ab4043c9e409 Mon Sep 17 00:00:00 2001
 From: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
 Date: Fri, 6 Nov 2026 10:27:42 +0530
 Subject: [PATCH 41/44] wifi: ath12k: Fix HE BA mode configuration for AP mode

@@ -1,4 +1,4 @@
-From ac3c40b86b864d66844485b9ffeb1a756712af79 Mon Sep 17 00:00:00 2001
+From 321477124b48aa1dae50f94d2a48acb09f168c97 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Tue, 22 Dec 2026 15:49:23 -0500
 Subject: [PATCH 36/44] wifi: ath12k: send other management frames before
