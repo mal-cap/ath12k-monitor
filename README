@@ -37,7 +37,7 @@ Installing
 Linux 7.4.x only. For 7.3.x use the branch 7.3.
 
 * sudo dkms add .
-* sudo dkms install ath12k-monitor/7.4.0.4
+* sudo dkms install ath12k-monitor/7.4.0.5
 * reboot, or: sudo modprobe -r ath12k_wifi7 ath12k && sudo modprobe ath12k_wifi7
 
 With Secure Boot the DKMS signing key must be enrolled.
@@ -45,7 +45,7 @@ With Secure Boot the DKMS signing key must be enrolled.
 Removing
 --------
 
-* sudo dkms remove ath12k-monitor/7.4.0.4 --all
+* sudo dkms remove ath12k-monitor/7.4.0.5 --all
 
 5 GHz
 -----
