@@ -1,7 +1,7 @@
-From b2f12b088a832ee4b220dc7ffe7ac31ed3225570 Mon Sep 17 00:00:00 2001
+From 56a7cbe4601a829c2cbc4b01fbf982cee79e8938 Mon Sep 17 00:00:00 2001
 From: Malachi <dev@malachi.au>
 Date: Sat, 26 Dec 2026 13:07:17 -0500
-Subject: [PATCH 24/44] wifi: ath12k: leave management, null and PS-Poll frames
+Subject: [PATCH 24/49] wifi: ath12k: leave management, null and PS-Poll frames
  to the firmware
 
 On chips without a separate monitor ring (rxdma1_enable false, e.g.
@@ -23,20 +23,26 @@ While a monitor runs beside an AP
 The firmware doesn't get these types back when the monitor stops, so both
 go on after that.
 
-Leave the three types out of the filter if they are for us. Management
-frames still reach the monitor, as mac80211 gives it a copy of those that
-come over WMI. Frames for others are not changed.
+Leave the three types out of the filter if they are for us. Frames for
+others are not changed.
+
+Management frames that come over WMI are marked RX_FLAG_SKIP_MONITOR, as
+the monitor normally has its own copy. It has none of these any more, so
+don't mark unicast ones on such chips. Otherwise a program that runs its
+own protocol on a monitor never sees a Block Ack request, for example.
 
 With this the iPhone joins beside a monitor and answers 276 of 279 pings
-there, and 256 of 259 after the monitor stopped. PS-Poll wasn't tested, as
-the iPhone doesn't send any.
+there, and 256 of 259 after the monitor stopped. The monitor gets each
+Block Ack request for our address once. PS-Poll wasn't tested, as the
+iPhone doesn't send any.
 
 Tested-on: WCN7850 hw2.0 PCI WLAN.HMT.1.1.c7-00108-QCAHMTSWPL_V1.0_V2.0_SILICONZ_UPSTREAM-3
 
 Signed-off-by: Malachi <dev@malachi.au>
 ---
  dp_htt.c | 17 +++++++++++++++++
- 1 file changed, 17 insertions(+)
+ wmi.c    |  8 +++++++-
+ 2 files changed, 24 insertions(+), 1 deletion(-)
 
 diff --git a/dp_htt.c b/dp_htt.c
 index 58608c6..109572e 100644
@@ -66,6 +72,26 @@ index 58608c6..109572e 100644
  	} else {
  		tlv_filter = ath12k_mac_mon_status_filter_default;
  
+diff --git a/wmi.c b/wmi.c
+index 72ec96e..9418464 100644
+--- a/wmi.c
++++ b/wmi.c
+@@ -7403,8 +7403,14 @@ static void ath12k_mgmt_rx_event(struct ath12k_base *ab, struct sk_buff *skb)
+ 	/* Firmware is guaranteed to report all essential management frames via
+ 	 * WMI while it can deliver some extra via HTT. Since there can be
+ 	 * duplicates split the reporting wrt monitor/sniffing.
++	 *
++	 * Without a separate monitor ring, the monitor's filter leaves the
++	 * management frames for our interfaces to the firmware. They reach the
++	 * monitor only from here.
+ 	 */
+-	status->flag |= RX_FLAG_SKIP_MONITOR;
++	if (ab->hw_params->rxdma1_enable ||
++	    !is_unicast_ether_addr(hdr->addr1))
++		status->flag |= RX_FLAG_SKIP_MONITOR;
+ 
+ 	/* In case of PMF, FW delivers decrypted frames with Protected Bit set
+ 	 * including group privacy action frames.
 -- 
 2.98.0
 
